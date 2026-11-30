@@ -42,15 +42,15 @@ function run(tail: number[], over: Partial<BtParams> = {}): BtResult {
 /** 建仓价：默认为 72，25% 仓位。 */
 const ENTRY = 72;
 
-// 1. 三线之下首次上穿 MA5（这里是 MA3）才建仓
+// 1. 三线之下首次上穿 MA5（这里是 MA3）才建仓，仓位为总权益的 30%
 {
   const result = run([ENTRY, ENTRY, ENTRY]);
   eq(result.trades.length, 1, "只有一笔建仓");
   eq(result.trades[0].side, "buy", "建仓是买入");
   eq(result.trades[0].reason, "建仓", "建仓原因");
-  ok(result.trades[0].shares >= 1600, `建仓股数接近 25% 仓位，实际 ${result.trades[0].shares}`);
-  ok(result.trades[0].shares < 1800, `建仓股数没有超过 25%，实际 ${result.trades[0].shares}`);
-  ok(result.trades[0].positionPct > 0.2 && result.trades[0].positionPct < 0.26, "建仓后仓位约 25%");
+  ok(result.trades[0].shares >= 1900, `建仓股数接近 30% 仓位，实际 ${result.trades[0].shares}`);
+  ok(result.trades[0].shares < 2150, `建仓股数没有超过 30%，实际 ${result.trades[0].shares}`);
+  ok(result.trades[0].positionPct > 0.28 && result.trades[0].positionPct < 0.32, "建仓后仓位约 30%");
 }
 
 // 2. 平台上涨不建仓：价格一直在均线上方
@@ -90,7 +90,7 @@ const ENTRY = 72;
 
 // 6. 先低吸两格、再涨到 +10%：只卖已买入的格数，第 5 格并入减仓
 {
-  const result = run([ENTRY, 70.5, 69.1, 73.5, 74.9, 76.4, 77.9, 79.3, 79.3]);
+  const result = run([ENTRY, 70.5, 69.1, 73.5, 74.9, 76.4, 77.9, 79.3, 79.3, 79.3, 79.3]);
   eq(result.stats.gridBuys, 2, "下跌先低吸两格");
   eq(result.stats.gridSells, 2, "网格卖出不超过已买入格数");
   eq(result.stats.cutsScale, 1, "+10% 触发一次减仓");
@@ -103,23 +103,17 @@ const ENTRY = 72;
   ok(scaleTrade!.reason.includes("10%"), "减仓比例为 10%");
 }
 
-// 7. 持续上涨时仓位被逐档削薄，但始终不低于本轮建仓份额的 30% 底仓
+// 7. 减仓不会把持仓市值压到总权益 5% 以下
 {
-  const result = run([ENTRY, 73.4, 79.2, 86.4, 93.6, 100.8, 108, 115.2, 122.4]);
-  ok(result.stats.cutsScale >= 4, `连续涨 10% 连续减仓，实际 ${result.stats.cutsScale}`);
-  const finalPositionPct =
-    result.curve.length > 0 ? result.curve[result.curve.length - 1].positionPct : 0;
-  ok(finalPositionPct > 0.02, `减仓后仍留有底仓，实际仓位 ${(finalPositionPct * 100).toFixed(1)}%`);
-  const cutTrades = result.trades.filter((t) => t.reason.includes("涨 "));
-  const lastCut = cutTrades[cutTrades.length - 1];
-  ok(lastCut != null, "有按档位减仓的记录");
+  const result = run([ENTRY, 79.2, 79.2, 79.2], { scalePct: 0.9 });
+  eq(result.stats.cutsScale, 1, "涨 10% 触发一次减仓");
+  const cut = result.trades.find((t) => t.reason.includes("减仓"));
+  ok(cut != null, "减仓明细存在");
   ok(
-    lastCut.shares <= cutTrades[0].shares,
-    `减仓股数不会越减越多，最后 ${lastCut.shares} 股 ≤ 首次 ${cutTrades[0].shares} 股`,
+    cut!.positionPct >= 0.05 && cut!.positionPct < 0.07,
+    `减仓后停在该轮 5% 权益底仓（向上取整到整手），实际 ${(cut!.positionPct * 100).toFixed(1)}%`,
   );
-  const baseShares = result.trades[0].shares;
-  const finalShares = Math.round(result.curve[result.curve.length - 1].positionValue / 122.4);
-  ok(finalShares >= baseShares * 0.3, `底仓不低于建仓份额的 30%，实际 ${finalShares}/${baseShares}`);
+  ok(cut!.shares < 2000, `没有一次卖光，实际卖出 ${cut!.shares} 股`);
 }
 
 // 8. 不再清仓：站上三线后又全部跌破，仓位仍保留，只由减仓 B 逐档削减
@@ -148,13 +142,29 @@ const ENTRY = 72;
   eq(result.stats.cutsScale, 0, "刚建仓不触发减仓");
 }
 
-// 8c. 加仓 ③ 只在持仓低于底仓时补，正常持仓不会被额外买入
+// 8c. 站上三线时把仓位平衡到 30% 权益：高于则减、低于则补
 {
-  const result = run([ENTRY, 80, 86, 86]);
-  eq(result.stats.topUps, 0, "仓位高于底仓时不补底仓");
+  const up = [ENTRY, 70.5, 69.1, 67.6, 66.2, 64.7];
+  for (let v = 67; v <= 92; v += 1) up.push(v);
+  up.push(92, 92);
+  const sold = run(up);
+  const cut = sold.trades.find((t) => t.reason.includes("站上三线减仓平衡"));
+  ok(cut != null, "仓位高于 30% 时站上三线要减仓平衡");
   ok(
-    !result.trades.some((t) => t.reason.includes("补足底仓")),
-    "没有多余的补底仓成交",
+    cut!.positionPct > 0.28 && cut!.positionPct < 0.32,
+    `平衡后仓位回到 30%，实际 ${(cut!.positionPct * 100).toFixed(1)}%`,
+  );
+
+  const down = [ENTRY, 79.2];
+  for (let v = 70; v >= 62; v -= 1) down.push(v);
+  for (let v = 63; v <= 92; v += 1) down.push(v);
+  down.push(92, 92);
+  const bought = run(down, { scalePct: 0.9 });
+  const fill = bought.trades.find((t) => t.reason.includes("站上三线补仓平衡"));
+  ok(fill != null, "仓位低于 30% 时站上三线要补仓平衡");
+  ok(
+    fill!.positionPct > 0.28 && fill!.positionPct < 0.32,
+    `补仓后仓位回到 30%，实际 ${(fill!.positionPct * 100).toFixed(1)}%`,
   );
 }
 
@@ -172,9 +182,11 @@ const ENTRY = 72;
   const cells = Math.floor(DEFAULT_PARAMS.gridBand / DEFAULT_PARAMS.gridStep + 1e-9);
   eq(cells, 5, "默认 ±10% 区间、2% 间距是 5 格");
   eq(DEFAULT_PARAMS.addCount, 2, "默认最多加仓两次");
-  eq(DEFAULT_PARAMS.keepFloor, 0.3, "默认保留 30% 底仓");
+  eq(DEFAULT_PARAMS.floorPct, 0.05, "默认底仓为 5% 总权益");
+  eq(DEFAULT_PARAMS.balancePct, 0.3, "默认平衡目标 30% 总权益");
   eq(DEFAULT_PARAMS.scalePct, 0.1, "默认每档减 10%");
-  eq(Math.round(DEFAULT_PARAMS.entryPct * 100), 25, "默认建仓 25%");
+  eq(DEFAULT_PARAMS.balanceMode, "cross", "默认平衡只在首次站上三线时做");
+  eq(Math.round(DEFAULT_PARAMS.entryPct * 100), 30, "默认建仓 30% 总权益");
   eq(Math.round(DEFAULT_PARAMS.gridCellPct * 100), 3, "默认每格 3%");
   eq(Math.round(DEFAULT_PARAMS.gridStep * 100), 2, "默认网格步进 2%");
   eq(Math.round(DEFAULT_PARAMS.gridBand * 100), 10, "默认网格上下限 10%");

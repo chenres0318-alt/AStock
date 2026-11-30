@@ -294,7 +294,7 @@ export default function Backtest() {
             { label: "平均仓位", value: pct(stats.avgPositionPct, 1), tone: null },
             { label: "网格买入/卖出", value: `${stats.gridBuys} / ${stats.gridSells}`, tone: null },
             { label: "加仓次数", value: String(stats.adds), tone: null },
-            { label: "补足底仓", value: String(stats.topUps), tone: null },
+            { label: "站上三线平衡", value: String(stats.rebalances), tone: null },
             { label: "按档减仓", value: String(stats.cutsScale), tone: null },
             { label: "成交笔数", value: String(stats.trades), tone: null },
             { label: "累计费用", value: formatPrice(stats.feeTotal, 0), tone: null },
@@ -398,7 +398,7 @@ export default function Backtest() {
                   <th className="px-3 py-2 text-right font-normal">最大回撤</th>
                   <th className="px-3 py-2 text-right font-normal">网格</th>
                   <th className="px-3 py-2 text-right font-normal">加仓</th>
-                  <th className="px-3 py-2 text-right font-normal">补底/减档</th>
+                  <th className="px-3 py-2 text-right font-normal">平衡/减档</th>
                   <th className="px-3 py-2 text-right font-normal">成交</th>
                   <th className="px-3 py-2 text-right font-normal">最大仓位</th>
                 </tr>
@@ -439,7 +439,7 @@ export default function Backtest() {
                         </td>
                         <td className="num px-3 py-1.5 text-right text-mute">{row.stats.adds}</td>
                         <td className="num px-3 py-1.5 text-right text-mute">
-                          {row.stats.topUps}/{row.stats.cutsScale}
+                          {row.stats.rebalances}/{row.stats.cutsScale}
                         </td>
                         <td className="num px-3 py-1.5 text-right text-mute">{row.stats.trades}</td>
                         <td className="num px-3 py-1.5 text-right text-mute">
@@ -465,10 +465,10 @@ export default function Backtest() {
       ) : null}
 
       <p className="text-[11px] leading-relaxed text-mute">
-        规则：三线（MA60/120/250）之下首次上穿 MA5 建仓 25%；±10% 区间内 2% 一格、每格 3% 权益网格做 T；
+        规则：三线（MA60/120/250）之下首次上穿 MA5 建仓，仓位补到总权益的 30%；±10% 区间内 2% 一格、每格 3% 权益网格做 T；
         跌破 −10% 停网格、反弹回 −8% 重启；跌 20%/30% 各加一次建仓份额，最多两次；
-        涨 10% 减 10%（与网格第 5 格合并），地板为本轮建仓份额的 30% 底仓；
-        收盘同时站上三条均线且持仓低于底仓时补回底仓；不设清仓，底仓始终保留。
+        涨 10% 卖出现有持仓市值的 10%（与网格第 5 格合并），持仓市值不低于总权益的 5%；
+        收盘同时站上三条均线时把仓位平衡回 30%（低于则补、高于则减，只在首次站上那天做一次）。
         信号收盘产生、次日开盘成交，含双边滑点与费用。
         ETF 按佣金万 2.5 双边计费、免印花税与过户费；跨境与黄金 ETF 实际可 T+0，日线回测不体现。
         回测结果不代表未来收益。

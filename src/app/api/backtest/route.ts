@@ -29,6 +29,10 @@ function buildParams(searchParams: URLSearchParams, code: string): BtParams {
     gridStep: num(searchParams.get("gridStep"), DEFAULT_PARAMS.gridStep),
     gridBand: num(searchParams.get("gridBand"), DEFAULT_PARAMS.gridBand),
     gridCellPct: num(searchParams.get("gridCellPct"), DEFAULT_PARAMS.gridCellPct),
+    scalePct: num(searchParams.get("scalePct"), DEFAULT_PARAMS.scalePct),
+    floorPct: num(searchParams.get("floorPct"), DEFAULT_PARAMS.floorPct),
+    balancePct: num(searchParams.get("balancePct"), DEFAULT_PARAMS.balancePct),
+    balanceMode: searchParams.get("balance") === "state" ? "state" : DEFAULT_PARAMS.balanceMode,
   };
 }
 

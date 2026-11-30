@@ -3,20 +3,20 @@
  *
  * 规则来自 2026-11-30 对话逐条确认的版本，纯函数、不碰网络，便于单测与参数扫描：
  *
- * 1. 建仓：空仓（或仅有底仓）时，收盘同时低于 MA60/MA120/MA250，且**首次**上穿 MA5，
- *    把仓位补到本轮目标（默认总权益 25%），不足则补、多则不管。
+ * 1. 建仓：空仓（或仓位不足）时，收盘同时低于 MA60/MA120/MA250，且**首次**上穿 MA5，
+ *    把持仓市值补到总权益的 30%（不足则补、多则不管）。
  * 2. 网格：以建仓日收盘价为基准价，±10% 区间、2% 一格（上下各 5 格），每格 3% 总权益。
  *    向下逐格买入，向上逐格卖出，每格只成交一次。
  * 3. 停网格：跌破 -10% 停（之后反弹回 -8% 自动重启，已成交格不重复买）；
  *    涨到 +10% 停；或收盘同时站上三条均线停。
  * 4. 加仓：自基准价跌 20%、30% 各加一次「初始建仓股数」，最多两次。
- * 5. 加仓 ③：收盘同时站上三条均线时，若持仓低于底仓，补回底仓股数。
- *    注意：减仓 B 的地板就是底仓，而网格卖出不超过网格买入，净持仓不会低于建仓股数，
- *    因此这一条目前是规则上的兜底，实测 21 只 ETF 从未触发（要让它生效需把底仓口径
- *    改成"占权益比例"，或允许减仓 B 减到地板以下）。
- * 6. 减仓 B：自基准价每涨 10% 减当前持仓的 10%，地板为底仓（本轮建仓股数的 30%）。
+ * 5. 平衡：收盘同时站上三条均线时，把持仓市值对齐到总权益的 30%——
+ *    低于则补、高于则减。balanceMode 决定触发口径：
+ *    "cross"（默认）只在"首次站上"那一天做一次；"state" 每天检查。
+ *    做成每日状态会把减仓 B 卖出的份额次日又买回来，白白付两次费用，故默认用 cross。
+ * 6. 减仓 B：自基准价每涨 10% 卖出当前持仓市值的 10%，卖完持仓市值不低于总权益的 5%。
  *    涨到 +10% 那一档与网格第 5 格合并，只减仓不单卖格子。
- * 7. 不设清仓：跌破均线只由减仓 B 逐档削减，始终留有底仓，本策略永续持有。
+ * 7. 不设清仓：任何情况下都留有 5% 权益的底仓，本策略永续持有。
  *
  * 成交假设：信号在收盘产生，次日开盘价成交，含双边滑点与费用；A 股一手 100 股。
  */
@@ -38,7 +38,7 @@ export type BtParams = {
   entryMa: number;
   /** 三条长均线，默认 60/120/250 */
   maPeriods: [number, number, number];
-  /** 本轮目标仓位（占总权益） */
+  /** 本轮目标仓位（持仓市值 / 总权益） */
   entryPct: number;
   /** 网格间距 */
   gridStep: number;
@@ -52,10 +52,14 @@ export type BtParams = {
   addCount: number;
   /** 减仓 B 的涨幅档位 */
   scaleStep: number;
-  /** 减仓 B 每次减掉当前持仓的比例 */
+  /** 减仓 B 每次卖掉当前持仓市值的比例 */
   scalePct: number;
-  /** 底仓：不低于本轮建仓股数的该比例 */
-  keepFloor: number;
+  /** 减仓 B 之后持仓市值至少保留的总权益比例 */
+  floorPct: number;
+  /** 站上三线时的平衡目标（持仓市值 / 总权益） */
+  balancePct: number;
+  /** 平衡的触发口径：cross 只在首次站上那天做一次，state 每天检查 */
+  balanceMode: "cross" | "state";
   /** 买入费用率（佣金+过户费） */
   buyFee: number;
   /** 卖出费用率（佣金+印花税+过户费） */
@@ -66,7 +70,7 @@ export type BtParams = {
   initialCapital: 500_000,
   entryMa: 5,
   maPeriods: [60, 120, 250],
-  entryPct: 0.25,
+  entryPct: 0.3,
   gridStep: 0.02,
   gridBand: 0.1,
   gridCellPct: 0.03,
@@ -74,7 +78,9 @@ export type BtParams = {
   addCount: 2,
   scaleStep: 0.1,
   scalePct: 0.1,
-  keepFloor: 0.3,
+  floorPct: 0.05,
+  balancePct: 0.3,
+  balanceMode: "cross",
   buyFee: 0.00026,
   sellFee: 0.00076,
   slippage: 0.0005,
@@ -118,8 +124,8 @@ export type BtStats = {
   gridBuys: number;
   gridSells: number;
   adds: number;
-  /** 站上三线时补足底仓的次数 */
-  topUps: number;
+  /** 站上三线时平衡仓位（补或减）的次数 */
+  rebalances: number;
   cutsScale: number;
   winRate: number;
   avgPositionPct: number;
@@ -178,6 +184,8 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
   const bought = new Set<number>();
   const sold = new Set<number>();
   let addsDone = 0;
+  /** 上一根收盘是否同时站上三线，用于"首次站上"的平衡判定 */
+  let wasAbove = false;
   let scaleLevel = 0;
   let smallCell = false;
   let smallEntry = false;
@@ -194,7 +202,7 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
   let gridBuys = 0;
   let gridSells = 0;
   let adds = 0;
-  let topUps = 0;
+  let rebalances = 0;
   let cutsScale = 0;
   let winCount = 0;
   let closeCount = 0;
@@ -313,14 +321,30 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
       }
 
       if (roundActive && !acted && shares > 0) {
-        const floorShares = lotUp(baseShares * p.keepFloor);
+        const equity2 = cash + shares * close;
 
-        // 2.2 减仓 B：每涨一个档位减当前持仓 10%，地板为底仓（一天只触发一档）
+        // 2.2 平衡：站上三线时把持仓市值对齐到总权益的目标比例
+        const balanceAllowed = p.balanceMode === "state" || !wasAbove;
+        if (allAbove && balanceAllowed) {
+          const targetShares = lot((equity2 * p.balancePct) / close);
+          const gap = targetShares - shares;
+          if (Math.abs(gap) >= LOT) {
+            pending.push({
+              side: gap > 0 ? "buy" : "sell",
+              reason: gap > 0 ? "站上三线补仓平衡" : "站上三线减仓平衡",
+              shares: Math.abs(gap),
+            });
+            rebalances += 1;
+            acted = true;
+          }
+        }
+
+        // 2.3 减仓 B：每涨一个档位卖出当前持仓市值的 10%，市值不低于权益的 5%
         const scaleTargetLevel = p.scaleStep * (scaleLevel + 1);
-        if (entryPrice > 0 && close / entryPrice - 1 >= scaleTargetLevel) {
+        if (!acted && entryPrice > 0 && close / entryPrice - 1 >= scaleTargetLevel) {
           scaleLevel += 1;
-          const cut = lot(shares * p.scalePct);
-          const target = Math.max(floorShares, shares - cut);
+          const keepByFloor = lotUp((equity2 * p.floorPct) / close);
+          const target = Math.max(keepByFloor, shares - lot(shares * p.scalePct));
           const sellShares = lot(shares - target);
           if (sellShares >= LOT) {
             pending.push({
@@ -334,7 +358,7 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
           acted = true;
         }
 
-        // 2.3 加仓：跌 20%、30% 各一次，最多两次
+        // 2.4 加仓：跌 20%、30% 各一次，最多两次
         if (!acted && addsDone < p.addCount) {
           const dropLevel = p.gridBand + p.addDrop * (addsDone + 1);
           if (entryPrice > 0 && close <= entryPrice * (1 - dropLevel)) {
@@ -349,16 +373,6 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
               adds += 1;
               acted = true;
             }
-          }
-        }
-
-        // 2.4 加仓 ③：站上三线时若持仓被网格卖穿了底仓，补回底仓股数
-        if (!acted && allAbove && shares < floorShares) {
-          const gap = lot(floorShares - shares);
-          if (gap >= LOT) {
-            pending.push({ side: "buy", reason: "站上三线补足底仓", shares: gap });
-            topUps += 1;
-            acted = true;
           }
         }
 
@@ -407,6 +421,8 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
           }
         }
       }
+
+      wasAbove = allAbove;
     }
 
     // 3) 记录净值
@@ -447,7 +463,7 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
     gridBuys,
     gridSells,
     adds,
-    topUps,
+    rebalances,
     cutsScale,
     winRate: closeCount ? winCount / closeCount : 0,
     avgPositionPct: posDays ? posSum / posDays : 0,
