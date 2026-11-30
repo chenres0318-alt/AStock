@@ -41,8 +41,12 @@ export async function getKline(code: string, period: KlinePeriod): Promise<KBar[
   const spec = quotesInstrument(code);
   if (spec?.source === "sina" && spec.sinaSymbol) {
     const count = period === "day" ? 400 : 180;
-    return cached(`kline:sina:${spec.sinaSymbol}:${period}:${count}`, 60_000, () =>
-      fetchSinaFuturesKline(spec.sinaSymbol!, period, count),
+    return cached(
+      `kline:sina:${spec.sinaSymbol}:${period}:${count}`,
+      60_000,
+      () => fetchSinaFuturesKline(spec.sinaSymbol!, period, count),
+      undefined,
+      Math.ceil(count / 20),
     );
   }
   const count = period === "day" ? 500 : 180;
@@ -56,7 +60,7 @@ export async function getKline(code: string, period: KlinePeriod): Promise<KBar[
     } catch {
       return bars;
     }
-  });
+  }, undefined, Math.ceil(count / 20));
 }
 
 export async function getTrend(code: string): Promise<{

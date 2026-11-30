@@ -169,7 +169,7 @@ export default function Holdings() {
     const map = new Map<string, Quote>();
     for (const quote of data.quotes ?? []) map.set(quote.code, quote);
     setQuotes(map);
-  }, [codesKey]);
+  }, []);
 
   const loadStatus = useCallback(async () => {
     const list = itemsRef.current;
@@ -195,13 +195,13 @@ export default function Holdings() {
     } finally {
       setStatusLoading(false);
     }
-  }, [applySectors, codesKey]);
+  }, [applySectors]);
 
   useEffect(() => {
     if (!ready) return;
     loadQuotes().catch((err) => setError(err instanceof Error ? err.message : "行情刷新失败"));
     loadStatus().catch((err) => setError(err instanceof Error ? err.message : "持仓条件核对失败"));
-  }, [ready, loadQuotes, loadStatus]);
+  }, [ready, codesKey, loadQuotes, loadStatus]);
 
   useEffect(() => {
     if (!ready || !auto || !items.length) return;
@@ -221,7 +221,7 @@ export default function Holdings() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [ready, auto, items.length, loadQuotes]);
+  }, [ready, auto, items.length, codesKey, loadQuotes]);
 
   const pick = (item: HoldingItem) => {
     add(item);

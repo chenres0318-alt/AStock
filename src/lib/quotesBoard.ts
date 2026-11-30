@@ -1,3 +1,4 @@
+import { maAt } from "./ma";
 import type { KBar } from "./types";
 
 export type QuotesInstrument = {
@@ -27,15 +28,11 @@ export function quotesInstrument(code: string): QuotesInstrument | undefined {
   return QUOTES_INSTRUMENTS.find((item) => item.code.toLowerCase() === raw.toLowerCase());
 }
 
-function maAt(closes: number[], period: number, index: number): number | null {
-  if (index < period - 1 || index >= closes.length) return null;
-  let sum = 0;
-  for (let i = index - period + 1; i <= index; i += 1) sum += closes[i];
-  return sum / period;
-}
-
-/** 周 K 最新一根呈 MA4>MA7>MA10。 */
-export function weekMaStacked(bars: KBar[] | null | undefined): boolean {
+/**
+ * 已经是周 K 的入参，最新一根呈 MA4>MA7>MA10。
+ * 注意与 screenerLogic.weekMaStacked 区分：那个接日 K，会先拼周再比。
+ */
+export function weeklyStacked(bars: KBar[] | null | undefined): boolean {
   if (!bars || bars.length < 10) return false;
   const closes = bars.map((bar) => bar.close);
   const last = closes.length - 1;

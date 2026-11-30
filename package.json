@@ -8,14 +8,15 @@
     "build": "next build",
     "start": "next start --hostname 0.0.0.0 --port 3000",
     "lint": "eslint",
-    "check:indicators": "node --experimental-strip-types --no-warnings src/lib/indicators.check.ts",
-    "check:extremes": "node --experimental-strip-types --no-warnings src/lib/intradayExtreme.check.ts",
-    "check:trend": "node --experimental-strip-types --no-warnings src/lib/sectorTrend.check.ts && node --experimental-strip-types --no-warnings src/lib/boardLive.check.ts && node --experimental-strip-types --no-warnings src/lib/cache.check.ts && node --experimental-strip-types --no-warnings src/lib/thsRealtime.check.ts",
-    "check:screener": "node --experimental-strip-types --no-warnings src/lib/screener.check.ts",
-    "check:holdings": "node --experimental-strip-types --no-warnings src/lib/holdingAdvice.check.ts && node --experimental-strip-types --no-warnings src/lib/thsSwIndustry.check.ts",
-    "check:board-extras": "node --experimental-strip-types --no-warnings src/lib/boardExtras.check.ts",
-    "check:read-json": "node --experimental-strip-types --no-warnings src/lib/readJson.check.ts",
-    "check:quotes": "node --experimental-strip-types --no-warnings src/lib/quotesBoard.check.ts"
+    "check": "npm run check:indicators && npm run check:extremes && npm run check:trend && npm run check:screener && npm run check:holdings && npm run check:board-extras && npm run check:read-json && npm run check:quotes",
+    "check:indicators": "node --experimental-strip-types --no-warnings --import ./scripts/register-ts.mjs src/lib/indicators.check.ts",
+    "check:extremes": "node --experimental-strip-types --no-warnings --import ./scripts/register-ts.mjs src/lib/intradayExtreme.check.ts",
+    "check:trend": "node --experimental-strip-types --no-warnings --import ./scripts/register-ts.mjs src/lib/sectorTrend.check.ts && node --experimental-strip-types --no-warnings --import ./scripts/register-ts.mjs src/lib/boardLive.check.ts && node --experimental-strip-types --no-warnings --import ./scripts/register-ts.mjs src/lib/cache.check.ts && node --experimental-strip-types --no-warnings --import ./scripts/register-ts.mjs src/lib/thsRealtime.check.ts",
+    "check:screener": "node --experimental-strip-types --no-warnings --import ./scripts/register-ts.mjs src/lib/screener.check.ts",
+    "check:holdings": "node --experimental-strip-types --no-warnings --import ./scripts/register-ts.mjs src/lib/holdingAdvice.check.ts && node --experimental-strip-types --no-warnings --import ./scripts/register-ts.mjs src/lib/thsSwIndustry.check.ts",
+    "check:board-extras": "node --experimental-strip-types --no-warnings --import ./scripts/register-ts.mjs src/lib/boardExtras.check.ts",
+    "check:read-json": "node --experimental-strip-types --no-warnings --import ./scripts/register-ts.mjs src/lib/readJson.check.ts",
+    "check:quotes": "node --experimental-strip-types --no-warnings --import ./scripts/register-ts.mjs src/lib/quotesBoard.check.ts"
   },
   "dependencies": {
     "iconv-lite": "^0.7.3",

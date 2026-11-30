@@ -3,7 +3,7 @@ import {
   QUOTES_INSTRUMENTS,
   quotesInstrument,
   sortQuotesByWeekStack,
-  weekMaStacked,
+  weeklyStacked,
 } from "./quotesBoard.ts";
 import { parseSinaFuturesKline } from "./sources/sinaKlineParse.ts";
 import type { KBar } from "./types.ts";
@@ -75,14 +75,14 @@ function bars(closes: number[]): KBar[] {
   }));
 }
 
-assert(!weekMaStacked(bars(Array.from({ length: 9 }, (_, i) => 10 + i))), "fewer than 10 weekly bars cannot stack MA10");
-assert(weekMaStacked(bars(Array.from({ length: 10 }, (_, i) => 10 + i))), "ten rising weekly closes stack MA4>MA7>MA10");
-assert(!weekMaStacked(bars(Array.from({ length: 10 }, () => 12))), "a flat weekly tape is not MA4>MA7>MA10");
+assert(!weeklyStacked(bars(Array.from({ length: 9 }, (_, i) => 10 + i))), "fewer than 10 weekly bars cannot stack MA10");
+assert(weeklyStacked(bars(Array.from({ length: 10 }, (_, i) => 10 + i))), "ten rising weekly closes stack MA4>MA7>MA10");
+assert(!weeklyStacked(bars(Array.from({ length: 10 }, () => 12))), "a flat weekly tape is not MA4>MA7>MA10");
 assert(
-  !weekMaStacked(bars(Array.from({ length: 10 }, (_, i) => 19 - i))),
+  !weeklyStacked(bars(Array.from({ length: 10 }, (_, i) => 19 - i))),
   "falling weekly closes are not MA4>MA7>MA10",
 );
-assert(!weekMaStacked(null), "missing week bars is not a hit");
+assert(!weeklyStacked(null), "missing week bars is not a hit");
 
 const ranked = sortQuotesByWeekStack(
   [{ code: "a" }, { code: "b" }, { code: "c" }, { code: "d" }],

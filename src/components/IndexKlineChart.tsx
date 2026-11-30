@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { ColorType, CrosshairMode, createChart, type IChartApi, type ISeriesApi, type Time } from "lightweight-charts";
-import { maAt } from "@/lib/indicators";
+import { maAt } from "@/lib/ma";
 import type { KBar, KlinePeriod } from "@/lib/types";
 
 const UP = "#ff5c5c";

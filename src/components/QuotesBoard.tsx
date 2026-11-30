@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from
 import {
   QUOTES_INSTRUMENTS,
   sortQuotesByWeekStack,
-  weekMaStacked,
+  weeklyStacked,
   type QuotesInstrument,
 } from "@/lib/quotesBoard";
 import { formatPct, formatPrice, toneClass } from "@/lib/format";
@@ -143,10 +143,10 @@ export default function QuotesBoard() {
   }, [period]);
 
   const ordered = useMemo(
-    () => sortQuotesByWeekStack(QUOTES_INSTRUMENTS, (item) => weekMaStacked(loads[item.code]?.week?.bars)),
+    () => sortQuotesByWeekStack(QUOTES_INSTRUMENTS, (item) => weeklyStacked(loads[item.code]?.week?.bars)),
     [loads],
   );
-  const standCount = ordered.filter((item) => weekMaStacked(loads[item.code]?.week?.bars)).length;
+  const standCount = ordered.filter((item) => weeklyStacked(loads[item.code]?.week?.bars)).length;
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-[1600px] flex-col gap-3 p-3">
@@ -176,7 +176,7 @@ export default function QuotesBoard() {
       </section>
       <div className="grid gap-3 lg:grid-cols-2">
         {ordered.map((item) => {
-          const stand = weekMaStacked(loads[item.code]?.week?.bars);
+          const stand = weeklyStacked(loads[item.code]?.week?.bars);
           return (
             <InstrumentCard
               key={item.code}

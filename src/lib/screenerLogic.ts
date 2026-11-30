@@ -1,31 +1,6 @@
-import type { KBar, SectorItem } from "./types";
-
-const INDUSTRY_ALIASES: Record<string, string[]> = {
-  酿酒: ["白酒"],
-  白酒: ["酿酒"],
-  汽车行业: ["汽车零部件"],
-};
-
-export function matchIndustryBoard(industry: string, boards: SectorItem[]): SectorItem | null {
-  const name = industry.trim();
-  if (!name) return null;
-  const stem = name.replace(/(行业|板块)$/g, "");
-  const keys = stem && stem !== name ? [name, stem] : [name];
-  for (const key of [...keys]) {
-    for (const alias of INDUSTRY_ALIASES[key] ?? []) {
-      if (!keys.includes(alias)) keys.push(alias);
-    }
-  }
-  for (const key of keys) {
-    const exact = boards.find((item) => item.name === key);
-    if (exact) return exact;
-  }
-  for (const key of keys) {
-    const fuzzy = boards.find((item) => key.includes(item.name) || item.name.includes(key));
-    if (fuzzy) return fuzzy;
-  }
-  return null;
-}
+import { maAt, priceOnMa } from "./ma";
+import { alignedLivePrice } from "./thsRealtime";
+import type { KBar } from "./types";
 
 export type SectorMa4Cross = {
   code: string;
@@ -80,54 +55,6 @@ export type ScreenerBoardRef = {
   /** 该板块当前红框已持续的交易日数。 */
   days?: number;
 };
-
-export type Ma4StandHit = {
-  code: string;
-  name: string;
-  /** 日 K 连续站上 MA4 的交易日数（含当天）。 */
-  days: number;
-  since: string;
-  sector: string;
-  sectorCode: string;
-  /** 同时在红框里的行业和概念，行业在前。命中必须两种都有。 */
-  boards: ScreenerBoardRef[];
-  price: number | null;
-  pct: number | null;
-  turnover: number | null;
-  ma4CrossUpMa7: boolean;
-  weekOnMa4: boolean;
-  weekOnMa7: boolean;
-  monthOnMa4: boolean;
-  weekDays: number;
-  weekGap: number;
-  monthDays: number;
-  /** 最新一根日线 MA4 在 MA7 上方。 */
-  ma4OnMa7: boolean;
-  /** MA4 上叉 MA7 已持续的交易日数；未上叉为 0。 */
-  crossDays: number;
-  /** 日 K 同时站上 MA4、MA7、MA10 的交易日数。 */
-  holdDays: number;
-};
-
-function maAt(values: number[], period: number, index: number): number | null {
-  if (index < period - 1 || index >= values.length) return null;
-  let sum = 0;
-  for (let i = index - period + 1; i <= index; i += 1) sum += values[i];
-  return sum / period;
-}
-
-function priceOnMa(spot: number, ma: number | null): boolean {
-  if (ma == null || !(ma > 0) || !Number.isFinite(spot) || !(spot > 0)) return false;
-  return Math.round(spot * 100) >= Math.round(ma * 100);
-}
-
-/** 现价明显高于前复权收盘时，多半是未复权行情，不能叠到均线上。 */
-function alignedLivePrice(price: number | null | undefined, lastClose: number): number | null {
-  if (price == null || !(price > 0)) return null;
-  if (!(lastClose > 0)) return price;
-  if (price > lastClose * 1.25) return null;
-  return price;
-}
 
 function stockId(code: string): string {
   return code.replace(/^[a-z]+/i, "").replace(/\D/g, "").slice(-6);
@@ -226,11 +153,6 @@ export function consecutiveOnMa4(closes: number[], spot?: number | null): number
   return consecutiveOnPeriods(closes, [4], spot);
 }
 
-/** 从最新一根往前数，收盘连续同时站上 MA4 和 MA7 的根数。 */
-export function consecutiveOnMa4AndMa7(closes: number[], spot?: number | null): number {
-  return consecutiveOnPeriods(closes, [4, 7], spot);
-}
-
 /** 从最新一根往前数，收盘连续同时站上 MA4、MA7、MA10 的根数。 */
 export function consecutiveOnMa4AndMa7AndMa10(closes: number[], spot?: number | null): number {
   return consecutiveOnPeriods(closes, [4, 7, 10], spot);
@@ -273,36 +195,14 @@ export function maRibbonOk(closes: number[], index: number, spot?: number | null
   return Boolean(parts?.onMa4 && parts.stacked && parts.rising);
 }
 
-/** 收盘站上 MA4，且 MA4、MA7、MA10 都比上一根高。不要求已经排成 MA4>MA7>MA10。 */
-export function maRibbonTrendOk(closes: number[], index: number, spot?: number | null): boolean {
-  const parts = maRibbonParts(closes, index, spot);
-  return Boolean(parts?.onMa4 && parts.rising);
-}
-
-/**
- * 从最新一根往前数：当天须多头排列且向上，持续天数按「站上 MA4 且三线向上」连续成立的交易日。
- * 昨天已站上且三线向上、今天才排成 MA4>MA7>MA10，算 2 天。
- */
-export function consecutiveMaRibbonDays(closes: number[], spot?: number | null): number {
-  return countRibbonDays(closes, spot, maRibbonTrendOk);
-}
-
 /** 从最新一根往前数，日 K 连续「站上 MA4 且 MA4>MA7>MA10 且三线向上」的交易日。 */
 export function consecutiveMaRibbonStackDays(closes: number[], spot?: number | null): number {
-  return countRibbonDays(closes, spot, maRibbonOk);
-}
-
-function countRibbonDays(
-  closes: number[],
-  spot: number | null | undefined,
-  hold: (closes: number[], index: number, spot?: number | null) => boolean,
-): number {
   if (closes.length < 11) return 0;
   const last = closes.length - 1;
   if (!maRibbonOk(closes, last, spot)) return 0;
   let n = 1;
   for (let i = last - 1; i >= 10; i -= 1) {
-    if (!hold(closes, i)) break;
+    if (!maRibbonOk(closes, i)) break;
     n += 1;
   }
   return n;
@@ -470,74 +370,6 @@ export function weeksOffMa4Before(closes: number[]): number {
   return n;
 }
 
-/**
- * 当前这些条件同时成立的交易日数：取日 K / 周 K（可选月 K、上叉）里最晚开始的那段。
- * 没有日线时按各周期根数近似。
- */
-export function conditionHoldDays(opts: {
-  dailyDays: number;
-  dailySince?: string;
-  weekOn?: boolean;
-  weekDays?: number;
-  weekSince?: string;
-  monthOn?: boolean;
-  monthDays?: number;
-  monthSince?: string;
-  cross?: boolean;
-  crossDays?: number;
-  lastTime?: string;
-  bars?: KBar[];
-}): number {
-  const starts: string[] = [];
-  if (opts.dailySince) starts.push(opts.dailySince);
-  if (opts.weekOn && opts.weekSince) starts.push(opts.weekSince);
-  if (opts.monthOn && opts.monthSince) starts.push(opts.monthSince);
-  if (opts.cross && opts.lastTime) {
-    starts.push(opts.lastTime);
-  } else if (opts.cross && opts.crossDays && opts.bars?.length) {
-    const from = opts.bars.length - opts.crossDays;
-    const time = opts.bars[Math.max(from, 0)]?.time;
-    if (time) starts.push(time);
-  }
-  if (opts.bars?.length && starts.length) {
-    const since = starts.reduce((a, b) => (a >= b ? a : b));
-    return Math.max(
-      opts.bars.filter((bar) => bar.time >= since).length,
-      1,
-    );
-  }
-  let n = Math.max(opts.dailyDays, 1);
-  if (opts.weekOn && (opts.weekDays ?? 0) > 0) n = Math.min(n, (opts.weekDays ?? 0) * 5);
-  if (opts.monthOn && (opts.monthDays ?? 0) > 0) n = Math.min(n, (opts.monthDays ?? 0) * 20);
-  if (opts.cross) n = Math.min(n, Math.max(opts.crossDays ?? 1, 1));
-  return Math.max(n, 1);
-}
-
-export function signalDurationLines(hit: {
-  ma4CrossUpMa7?: boolean;
-  crossDays?: number;
-  weekOnMa4: boolean;
-  weekOnMa7?: boolean;
-  weekDays: number;
-  monthOnMa4?: boolean;
-  monthDays?: number;
-  days: number;
-}): string[] {
-  return [`日${hit.days}日`];
-}
-
-export function weekStandsOnMa4(bars: KBar[], price?: number | null): boolean {
-  return periodStand(dailyToWeekly(bars), price).on;
-}
-
-export function weekStandsOnMa4AndMa7(bars: KBar[], price?: number | null): boolean {
-  return periodStand(dailyToWeekly(bars), price, [4, 7]).on;
-}
-
-export function monthStandsOnMa4(bars: KBar[], price?: number | null): boolean {
-  return periodStand(dailyToMonthly(bars), price).on;
-}
-
 export function decorateMa4Crosses(
   crosses: SectorMa4Cross[],
   stocks: Array<{ code: string; bars: KBar[]; price?: number | null }>,
@@ -593,37 +425,6 @@ function isIndustryBoard(code: string): boolean {
   return /^881\d{3}$/.test(code.trim());
 }
 
-function isConceptBoard(code: string): boolean {
-  return /^88[5-9]\d{3}$/.test(code.trim());
-}
-
-function hasIndustryAndConcept(hit: Ma4StandHit): boolean {
-  let industry = false;
-  let concept = false;
-  for (const board of hit.boards) {
-    if (isIndustryBoard(board.code)) industry = true;
-    else if (isConceptBoard(board.code)) concept = true;
-  }
-  return industry && concept;
-}
-
-/** 同时出现在红框行业和红框概念成分股里的主板代码。 */
-export function dualBoxMemberIds(sectors: SectorMa4Screen[]): string[] {
-  const industry = new Set<string>();
-  const concept = new Set<string>();
-  for (const sector of sectors) {
-    const open = sector.openTrend;
-    if (!open || open.status !== "open" || !sector.lastTime || open.end !== sector.lastTime) continue;
-    const bucket = isIndustryBoard(sector.code) ? industry : isConceptBoard(sector.code) ? concept : null;
-    if (!bucket) continue;
-    for (const member of sector.members) {
-      if (!isScreenerShare(member.code, member.name)) continue;
-      bucket.add(stockId(member.code));
-    }
-  }
-  return [...industry].filter((id) => concept.has(id));
-}
-
 function ribbonHitBoards(stock: {
   sector?: string;
   sectorCode?: string;
@@ -652,12 +453,6 @@ function sortScreenerBoards(boards: ScreenerBoardRef[]): ScreenerBoardRef[] {
   });
 }
 
-function withBoards(hit: Ma4StandHit, boards: ScreenerBoardRef[]): Ma4StandHit {
-  const ordered = sortScreenerBoards(boards);
-  const primary = ordered.find((item) => isIndustryBoard(item.code)) ?? ordered[0] ?? { code: hit.sectorCode, name: hit.sector };
-  return { ...hit, boards: ordered, sector: primary.name, sectorCode: primary.code };
-}
-
 /** 红框从 start 到 end 的天数；有 K 线时按交易日计。 */
 export function trendBoxDays(start: string, end: string, bars?: Array<{ time: string }>): number {
   if (bars?.length) {
@@ -670,108 +465,3 @@ export function trendBoxDays(start: string, end: string, bars?: Array<{ time: st
   return Math.floor((to - from) / 86_400_000) + 1;
 }
 
-/** 行业红框和概念红框同时开着的天数：两边最长红框的重叠。 */
-export function dualBoxDays(hit: { boards: ScreenerBoardRef[]; days?: number; holdDays?: number }): number {
-  let industry = 0;
-  let concept = 0;
-  for (const board of hit.boards) {
-    const n = board.days ?? 0;
-    if (!(n > 0)) continue;
-    if (isIndustryBoard(board.code)) industry = Math.max(industry, n);
-    else if (isConceptBoard(board.code)) concept = Math.max(concept, n);
-  }
-  if (industry > 0 && concept > 0) return Math.min(industry, concept);
-  return industry || concept || hit.holdDays || hit.days || 1;
-}
-
-function hitRank(hit: Ma4StandHit): number[] {
-  return [hit.days];
-}
-
-function betterHit(next: Ma4StandHit, prev: Ma4StandHit | undefined): boolean {
-  if (!prev) return true;
-  const a = hitRank(next);
-  const b = hitRank(prev);
-  for (let i = 0; i < a.length; i += 1) {
-    if (a[i] !== b[i]) return a[i] < b[i];
-  }
-  return next.sector.localeCompare(prev.sector, "zh-CN") < 0;
-}
-
-/** 周 K 本周站上 MA4，且上周未站上（连续站上周数为 1）。 */
-export function isFirstWeekOnMa4(hit: { weekOnMa4?: boolean; weekDays?: number }): boolean {
-  return Boolean(hit.weekOnMa4) && (hit.weekDays ?? 0) === 1;
-}
-
-/**
- * 必须：个股日 K 站上 MA4；周 K 本周站上 MA4 且上周未站上（第一周）。
- * 所属行业和至少一个概念都要红框覆盖最新一根。只过行业或只过概念的不要。
- * 持续天数按日 K 站上 MA4 的天数从短到长排。同一只股票只留一条。不含科创、创业、北交所、ST。
- */
-export function collectMa4StandHits(sectors: SectorMa4Screen[]): Ma4StandHit[] {
-  const best = new Map<string, Ma4StandHit>();
-  for (const sector of sectors) {
-    const open = sector.openTrend;
-    if (!open || open.status !== "open" || !sector.lastTime || open.end !== sector.lastTime) continue;
-    const members = new Map(sector.members.map((item) => [item.code, item]));
-    for (const cross of sector.crosses) {
-      const member = members.get(cross.code);
-      const name = cross.name || member?.name || cross.code;
-      if (!isScreenerShare(cross.code, name)) continue;
-      const ma4CrossUpMa7 = Boolean(cross.ma4CrossUpMa7);
-      const weekOnMa4 = Boolean(cross.weekOnMa4);
-      const weekOnMa7 = Boolean(cross.weekOnMa7);
-      const monthOnMa4 = Boolean(cross.monthOnMa4);
-      const weekDays = cross.weekDays ?? 0;
-      const weekGap = cross.weekGap ?? 0;
-      const monthDays = cross.monthDays ?? 0;
-      const ma4OnMa7 = cross.ma4OnMa7 !== false;
-      const crossDays = ma4CrossUpMa7 ? Math.max(cross.crossDays ?? 1, 1) : 0;
-      const boxDays = sector.boxDays ?? trendBoxDays(open.start, open.end);
-      const boardRef = { code: sector.code, name: sector.name, days: boxDays };
-      const hit = withBoards(
-        {
-          code: cross.code,
-          name,
-          days: cross.days,
-          since: cross.time,
-          sector: sector.name,
-          sectorCode: sector.code,
-          boards: [boardRef],
-          price: member?.price ?? null,
-          pct: member?.pct ?? null,
-          turnover: member?.turnover ?? null,
-          ma4CrossUpMa7,
-          weekOnMa4,
-          weekOnMa7,
-          monthOnMa4,
-          weekDays,
-          weekGap,
-          monthDays,
-          ma4OnMa7,
-          crossDays,
-          holdDays: cross.holdDays ?? cross.days,
-        },
-        [boardRef],
-      );
-      const prev = best.get(hit.code);
-      if (!prev) {
-        best.set(hit.code, hit);
-        continue;
-      }
-      const merged = withBoards(betterHit(hit, prev) ? hit : prev, [...prev.boards, ...hit.boards]);
-      best.set(hit.code, merged);
-    }
-  }
-  return [...best.values()]
-    .filter(hasIndustryAndConcept)
-    .filter((hit) => hit.days >= 1 && isFirstWeekOnMa4(hit))
-    .sort((a, b) => {
-      const left = hitRank(a);
-      const right = hitRank(b);
-      for (let i = 0; i < left.length; i += 1) {
-        if (left[i] !== right[i]) return left[i] - right[i];
-      }
-      return a.name.localeCompare(b.name, "zh-CN");
-    });
-}

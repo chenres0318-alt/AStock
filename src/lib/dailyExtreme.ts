@@ -9,18 +9,12 @@
  * 同一段连续满足时只标第一天。
  */
 
+import { emaSeries, maAt } from "./ma";
 import type { KBar } from "./types";
 
 const WINDOW = 5;
 /** 收盘低于仍在下降的 20 日线超过这个比例，下跌只是放缓，不当作底。 */
 const FALLING_MA20_GAP = 0.08;
-
-function maAt(values: number[], period: number, index: number): number | null {
-  if (index < period - 1 || index >= values.length) return null;
-  let sum = 0;
-  for (let i = index - period + 1; i <= index; i += 1) sum += values[i];
-  return sum / period;
-}
 
 export type DailyMark = {
   index: number;
@@ -30,21 +24,6 @@ export type DailyMark = {
 };
 
 type MacdBar = { dif: number; dea: number; hist: number };
-
-function emaSeries(values: number[], period: number): Array<number | null> {
-  const out: Array<number | null> = Array(values.length).fill(null);
-  if (values.length < period) return out;
-  const k = 2 / (period + 1);
-  let sum = 0;
-  for (let i = 0; i < period; i += 1) sum += values[i];
-  let prev = sum / period;
-  out[period - 1] = prev;
-  for (let i = period; i < values.length; i += 1) {
-    prev = values[i] * k + prev * (1 - k);
-    out[i] = prev;
-  }
-  return out;
-}
 
 function macdSeries(closes: number[]): Array<MacdBar | null> {
   const ema12 = emaSeries(closes, 12);

@@ -3,8 +3,6 @@ import {
   captureSectorTrends,
   indexCouldBeOpen,
   listMa4CrossStocks,
-  listMa4Ma7StandStocks,
-  listMa4Ma7Ma10StandStocks,
   openPriceTrend,
   standsOnMa4,
   trendCoversLastBar,
@@ -161,72 +159,12 @@ assert(
 );
 assert(!standsOnMa4(fallingTape), "the falling tape is not standing on MA4");
 
-const shortBoth = datedBars([...Array.from({ length: 14 }, () => 12), 5, 20]);
-const bothWindow = { start: heldLong[6].time, end: heldLong[heldLong.length - 1].time };
-const bothMa = listMa4Ma7StandStocks(bothWindow, [
-  { code: "sh600001", name: "站久", bars: heldLong },
-  { code: "sz000002", name: "刚站上", bars: shortBoth },
-]);
-assert(bothMa.length === 2, "names standing on both MA4 and MA7 stay in the screener pool");
-assert(bothMa[0].name === "刚站上" && bothMa[0].days === 1, "the first day on both MAs sorts first");
-assert(bothMa[1].name === "站久" && bothMa[1].days > 1, "a longer both-MA stand sorts after");
-
 const ma4OnlyCloses = [16, 16, 16, 10, 10, 10, 10.5];
 const ma4Only = datedBars(ma4OnlyCloses);
 assert(
   listMa4CrossStocks({ start: ma4Only[3].time, end: ma4Only[6].time }, [{ code: "sh600004", name: "只站MA4", bars: ma4Only }]).length === 1,
   "a last close under MA7 can still stand on MA4",
 );
-assert(
-  listMa4Ma7StandStocks({ start: ma4Only[3].time, end: ma4Only[6].time }, [{ code: "sh600004", name: "只站MA4", bars: ma4Only }]).length === 0,
-  "a last close under MA7 is not a daily MA4+MA7 stand",
-);
-
-const missMa10Closes = [16, 16, 16, 12, 12, 12, 12, 12, 12, 12];
-const missMa10 = datedBars(missMa10Closes);
-const missMa10Window = { start: missMa10[0].time, end: missMa10[missMa10.length - 1].time };
-assert(
-  listMa4Ma7StandStocks(missMa10Window, [{ code: "sh600005", name: "未站MA10", bars: missMa10 }]).length === 1,
-  "a last close under MA10 can still stand on MA4 and MA7",
-);
-assert(
-  listMa4Ma7Ma10StandStocks(missMa10Window, [{ code: "sh600005", name: "未站MA10", bars: missMa10 }]).length === 0,
-  "a last close under MA10 is not a daily MA4+MA7+MA10 stand",
-);
-const allThreeFlat = datedBars(Array.from({ length: 16 }, () => 12));
-const allThreeWindow = { start: allThreeFlat[0].time, end: allThreeFlat[allThreeFlat.length - 1].time };
-const allThreeHits = listMa4Ma7Ma10StandStocks(allThreeWindow, [{ code: "sh600006", name: "三线都站", bars: allThreeFlat }]);
-assert(allThreeHits.length === 1 && allThreeHits[0].days === 7, "a flat tape stands on MA4, MA7 and MA10 from the tenth bar onward");
-
-function fenTouchCloses(price: number): number[] {
-  const lead = Array.from({ length: 6 }, () => Math.round((price - 0.5) * 100) / 100);
-  const bump = Math.round((price + 0.01) * 100) / 100;
-  return [...lead, price, price, bump, price];
-}
-
-const fenTouchPool = [
-  { code: "sz002239", name: "两元样", price: 2.44 },
-  { code: "sh603839", name: "五元样", price: 5.81 },
-  { code: "sz002136", name: "十元样", price: 10.21 },
-  { code: "sh603638", name: "十八元样", price: 18.29 },
-].map((item) => ({
-  ...item,
-  bars: datedBars(fenTouchCloses(item.price)),
-}));
-const fenWindow = { start: fenTouchPool[0].bars[0].time, end: fenTouchPool[0].bars.at(-1)!.time };
-const fenHits = listMa4Ma7StandStocks(fenWindow, fenTouchPool);
-assert(fenHits.length === 4, "every board name with a fen-touch still stands on MA4 and MA7");
-assert(
-  fenHits.every((row) => row.days === 4),
-  "a fen-touch under MA4 does not reset any stock to one day",
-);
-
-const batianBars = datedBars([10.21, 9.46, 9.57, 9.37, 9.48, 9.53, 9.56, 9.72, 9.82, 9.85, 9.8, 9.82, 10.21]);
-const batianHits = listMa4Ma7StandStocks(
-  { start: batianBars[0].time, end: batianBars[batianBars.length - 1].time },
-  [{ code: "sz002170", name: "芭田股份", bars: batianBars }],
-);
-assert(batianHits[0]?.days === 6, "a 0.0025 miss under MA4 does not reset a 芭田-style tape to one day");
 
 console.log("sectorTrend.check ok", {
   open: standingTrends[0].start,

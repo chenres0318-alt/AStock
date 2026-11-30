@@ -1,11 +1,5 @@
+import { maAt } from "./ma";
 import type { HoldingAdvice, KBar } from "./types";
-
-function maAt(values: number[], period: number, index: number): number | null {
-  if (index < period - 1 || index >= values.length) return null;
-  let sum = 0;
-  for (let i = index - period + 1; i <= index; i += 1) sum += values[i];
-  return sum / period;
-}
 
 export function closeStandsOnMa4(bars: KBar[]): boolean {
   if (bars.length < 4) return false;

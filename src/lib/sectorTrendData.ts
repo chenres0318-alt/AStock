@@ -1,7 +1,7 @@
 import { mergeTrendScan, type TrendScan } from "./boardLive";
 import { listAllIndustryBoards, listBoardMembers, listTonghuashunConcepts } from "./boards";
 import { cached } from "./cache";
-import { bareCode, isGrowthBoardShare, isStName, isTonghuashunBoard, isTonghuashunConcept } from "./codes";
+import { bareCode, isGrowthBoardShare, isStName, isTonghuashunBoard } from "./codes";
 import { UpstreamError } from "./http";
 import { mapPool } from "./pool";
 import {
@@ -51,16 +51,25 @@ export type SectorTrendReport = {
   onMa4: boolean;
 };
 
+/**
+ * 批量取成分股日 K。cacheTtlMs <= 0 表示不进缓存。
+ * 选股一次要看全市场几千只，扫描过程自己会持有这些 K 线，
+ * 再往缓存里存一份等于双倍内存，还会把看盘要用的缓存挤掉，所以选股走不缓存这条路。
+ * 板块页只看几十只，照旧缓存，重复打开不用重抓。
+ */
 async function memberSeries(
   members: BoardMember[],
   count = 160,
   concurrency = 5,
+  cacheTtlMs = 10 * 60_000,
 ): Promise<Array<{ code: string; name: string; bars: KBar[]; price: number | null }>> {
   const rows = await mapPool(members, concurrency, async (member) => {
     try {
-      const history = await cached(`trend-member:${member.code}:${count}`, 10 * 60_000, () =>
-        fetchTencentKline(member.code, "day", count),
-      );
+      const load = () => fetchTencentKline(member.code, "day", count);
+      const history =
+        cacheTtlMs > 0
+          ? await cached(`trend-member:${member.code}:${count}`, cacheTtlMs, load, undefined, Math.ceil(count / 20))
+          : await load();
       if (!history.length) return null;
       const bars = withLiveClose(history, member.price, shanghaiTradeDate());
       const lastClose = bars.at(-1)?.close ?? null;
@@ -238,7 +247,7 @@ export function applyMa4Crosses(screen: SectorMa4Screen, stocks: MemberKline[]):
 }
 
 export async function loadScreenerMemberKlines(members: BoardMember[]): Promise<MemberKline[]> {
-  return memberSeries(members, 80, 8);
+  return memberSeries(members, 80, 8, 0);
 }
 
 /** 选股用：只要红框还开着，就扫成分股日 K 是否站上 MA4，不要求指数当天还站上 MA4。 */

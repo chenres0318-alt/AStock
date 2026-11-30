@@ -25,7 +25,8 @@ import {
   type MacdfsBar,
   type TAction,
 } from "@/lib/intradayExtreme";
-import { buildMaLines, klineRangeChange, maAt } from "@/lib/indicators";
+import { buildMaLines, klineRangeChange } from "@/lib/indicators";
+import { maAt } from "@/lib/ma";
 import type { KBar, Quote, TrendPoint } from "@/lib/types";
 
 export type ChartMode = "trend" | "day" | "week" | "month";
@@ -42,6 +43,16 @@ type ExtremeTag = {
   side: "top" | "bottom";
   x: number;
   y: number;
+  position?: number | null;
+  confidence?: number | null;
+  t?: TAction;
+};
+
+/** 待定位的顶底标记。分时（trend）带做 T 动作，日线没有。 */
+type ChartMark = {
+  time: Time;
+  price: number;
+  side: "top" | "bottom";
   position?: number | null;
   confidence?: number | null;
   t?: TAction;
@@ -213,19 +224,8 @@ export default function ChartView({
   const dragRef = useRef<BarSpan | null>(null);
   const pickedRef = useRef<BarSpan | null>(null);
   const placeRef = useRef<() => void>(() => {});
-  const trendMarksRef = useRef<
-    Array<{
-      time: Time;
-      price: number;
-      side: "top" | "bottom";
-      position?: number | null;
-      confidence?: number | null;
-      t?: TAction;
-    }>
-  >([]);
-  const dayMarksRef = useRef<
-    Array<{ time: Time; price: number; side: "top" | "bottom"; position?: number | null; confidence?: number | null }>
-  >([]);
+  const trendMarksRef = useRef<ChartMark[]>([]);
+  const dayMarksRef = useRef<ChartMark[]>([]);
   const [extremeTags, setExtremeTags] = useState<ExtremeTag[]>([]);
   const [macdTip, setMacdTip] = useState<TrendTip | null>(null);
   const [rangeMode, setRangeMode] = useState(false);
@@ -261,7 +261,7 @@ export default function ChartView({
       return;
     }
     const width = box.clientWidth;
-    const next = marks.flatMap((mark) => {
+    const next: ExtremeTag[] = marks.flatMap((mark): ExtremeTag[] => {
       const x = chart.timeScale().timeToCoordinate(mark.time);
       const y = series.priceToCoordinate(mark.price);
       if (x == null || y == null) return [];
@@ -278,7 +278,7 @@ export default function ChartView({
           y: Math.round(top),
           position: mark.position ?? null,
           confidence: mark.confidence ?? null,
-          t: "t" in mark ? mark.t : undefined,
+          t: mark.t,
         },
       ];
     });

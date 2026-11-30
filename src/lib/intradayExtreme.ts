@@ -30,6 +30,8 @@
  * 方案 A：带上前一个交易日尾盘至少 26 根 1 分钟收盘，用昨收处的 EMA 当初始状态，再接着算今天。
  */
 
+import { emaSeries } from "./ma";
+
 /** 个股从高点回落、从低点反弹都要达到这一档才锁定顶底。 */
 const STOCK_SWING = 0.015;
 /** ETF 从高点回落、从低点反弹都要达到这一档才锁定顶底。 */
@@ -124,21 +126,6 @@ type Candidate = {
   hist: number;
   confirmIndex?: number;
 };
-
-function emaSeries(values: number[], period: number): Array<number | null> {
-  const out: Array<number | null> = Array(values.length).fill(null);
-  if (values.length < period) return out;
-  const k = 2 / (period + 1);
-  let sum = 0;
-  for (let i = 0; i < period; i += 1) sum += values[i];
-  let prev = sum / period;
-  out[period - 1] = prev;
-  for (let i = period; i < values.length; i += 1) {
-    prev = values[i] * k + prev * (1 - k);
-    out[i] = prev;
-  }
-  return out;
-}
 
 function macdfsFrom(prices: number[]): Array<MacdfsBar | null> {
   const ema12 = emaSeries(prices, MACDFS_FAST);

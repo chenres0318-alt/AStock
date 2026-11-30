@@ -1,3 +1,6 @@
+import { isGrowthBoardShare } from "./codes";
+import { aboveMa, belowMa, closeOnMa, maAt, maRising, priceOnMa } from "./ma";
+import { alignedLivePrice } from "./thsRealtime";
 import type { KBar } from "./types";
 
 export type SectorMemberPath = {
@@ -111,58 +114,6 @@ export type MaCrossStock = {
   days: number;
 };
 
-function isGrowthBoardShare(code: string): boolean {
-  const id = code.replace(/^[a-z]+/i, "").replace(/\D/g, "").slice(-6);
-  return (
-    id.startsWith("688") ||
-    id.startsWith("689") ||
-    id.startsWith("300") ||
-    id.startsWith("301")
-  );
-}
-
-function maAt(values: number[], period: number, index: number): number | null {
-  if (index < period - 1 || index >= values.length) return null;
-  let sum = 0;
-  for (let i = index - period + 1; i <= index; i += 1) sum += values[i];
-  return sum / period;
-}
-
-function priceOnMa(spot: number, ma: number | null): boolean {
-  if (ma == null || !(ma > 0) || !Number.isFinite(spot) || !(spot > 0)) return false;
-  return Math.round(spot * 100) >= Math.round(ma * 100);
-}
-
-function alignedLivePrice(price: number | null | undefined, lastClose: number): number | null {
-  if (price == null || !(price > 0)) return null;
-  if (!(lastClose > 0)) return price;
-  if (price > lastClose * 1.25) return null;
-  return price;
-}
-
-function closeOnMa(closes: number[], period: number, index: number, spot = closes[index]): boolean {
-  const ma = maAt(closes, period, index);
-  return ma != null && ma > 0 && spot >= ma;
-}
-
-/** 收盘严格大于均线。 */
-function closeAboveMa(closes: number[], period: number, index: number, spot = closes[index]): boolean {
-  const ma = maAt(closes, period, index);
-  return ma != null && ma > 0 && spot > ma;
-}
-
-/** 收盘严格小于均线。均线还没出来时不算跌破。 */
-function closeBelowMa(closes: number[], period: number, index: number, spot = closes[index]): boolean {
-  const ma = maAt(closes, period, index);
-  return ma != null && ma > 0 && spot < ma;
-}
-
-function maRising(closes: number[], period: number, index: number): boolean {
-  const cur = maAt(closes, period, index);
-  const prev = maAt(closes, period, index - 1);
-  return cur != null && prev != null && cur > prev;
-}
-
 function maStacked(closes: number[], index: number): boolean {
   const ma4 = maAt(closes, 4, index);
   const ma7 = maAt(closes, 7, index);
@@ -245,22 +196,7 @@ export function listMa4CrossStocks(
   return listStandStocks(segment, stocks, [4]);
 }
 
-/** 选股用：日 K 同时站上 MA4 和 MA7，按连续站上天数从少到多。不含科创、创业。 */
-export function listMa4Ma7StandStocks(
-  segment: { start: string; end: string },
-  stocks: Array<{ code: string; name: string; bars: KBar[]; price?: number | null }>,
-): MaCrossStock[] {
-  return listStandStocks(segment, stocks, [4, 7]);
-}
-
-/** 日 K 同时站上 MA4、MA7、MA10，按连续站上天数从少到多。不含科创、创业。 */
-export function listMa4Ma7Ma10StandStocks(
-  segment: { start: string; end: string },
-  stocks: Array<{ code: string; name: string; bars: KBar[]; price?: number | null }>,
-): MaCrossStock[] {
-  return listStandStocks(segment, stocks, [4, 7, 10]);
-}
-
+/** 该交易日所属周的周一，用于把日线拼成周线。 */
 function weekStart(time: string): string {
   const [year, month, day] = time.slice(0, 10).split("-").map(Number);
   if (!year || !month || !day) return time.slice(0, 10);
@@ -296,7 +232,7 @@ export function maStandFlags(bars: KBar[]): MaStandFlags[] {
     const w = weekCloses.length - 1;
     const m = monthCloses.length - 1;
     return {
-      dayOnMa4: closeAboveMa(dayCloses, 4, index),
+      dayOnMa4: aboveMa(dayCloses, 4, index),
       dayOnMa7: closeOnMa(dayCloses, 7, index),
       dayOnMa10: closeOnMa(dayCloses, 10, index),
       weekOnMa4: closeOnMa(weekCloses, 4, w),
@@ -308,12 +244,12 @@ export function maStandFlags(bars: KBar[]): MaStandFlags[] {
       dayStacked: maStacked(dayCloses, index),
       dayMa7AboveMa10: ma7AboveMa10(dayCloses, index),
       dayMa4AboveMa7: ma4AboveMa7(dayCloses, index),
-      monthOnMa4: closeAboveMa(monthCloses, 4, m),
+      monthOnMa4: aboveMa(monthCloses, 4, m),
       monthMa4Up: maRising(monthCloses, 4, m),
-      dayBelowMa4: closeBelowMa(dayCloses, 4, index),
-      dayBelowMa7: closeBelowMa(dayCloses, 7, index),
-      weekBelowMa4: closeBelowMa(weekCloses, 4, w),
-      weekBelowMa7: closeBelowMa(weekCloses, 7, w),
+      dayBelowMa4: belowMa(dayCloses, 4, index),
+      dayBelowMa7: belowMa(dayCloses, 7, index),
+      weekBelowMa4: belowMa(weekCloses, 4, w),
+      weekBelowMa7: belowMa(weekCloses, 7, w),
     };
   });
 }
