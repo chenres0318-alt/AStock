@@ -39,7 +39,7 @@ function run(tail: number[], over: Partial<BtParams> = {}): BtResult {
   });
 }
 
-/** 建仓价：默认为 72，25% 仓位。 */
+/** 建仓价：默认为 72，30% 仓位。 */
 const ENTRY = 72;
 
 // 1. 三线之下首次上穿 MA5（这里是 MA3）才建仓，仓位为总权益的 30%
@@ -78,7 +78,7 @@ const ENTRY = 72;
   ok(result.stats.gridSells >= 1, `反弹后网格重启并能卖出，实际 ${result.stats.gridSells}`);
 }
 
-// 5. -20%、-30% 各加一次，最多两次
+// 5. -20%、-30% 各加一次，每次买入 5% 权益市值，最多两次
 {
   const result = run([ENTRY, 70.5, 69.1, 67.6, 66.2, 64.7, 57.5, 57.5, 50.3, 50.3, 43.1, 43.1]);
   eq(result.stats.adds, 2, "最多加仓两次");
@@ -86,6 +86,13 @@ const ENTRY = 72;
   eq(addTrades.length, 2, "两笔加仓都在明细里");
   ok(addTrades[0].reason.includes("20%"), `第一次加仓在 -20%，实际 ${addTrades[0].reason}`);
   ok(addTrades[1].reason.includes("30%"), `第二次加仓在 -30%，实际 ${addTrades[1].reason}`);
+  for (const trade of addTrades) {
+    const point = result.curve.find((item) => item.time === trade.time);
+    ok(point != null && point.equity > 0, "加仓当天有净值记录");
+    if (!point) continue;
+    const ratio = trade.amount / point.equity;
+    ok(ratio > 0.04 && ratio < 0.06, `单次加仓约 5% 权益，实际 ${(ratio * 100).toFixed(1)}%`);
+  }
 }
 
 // 6. 先低吸两格、再涨到 +10%：只卖已买入的格数，第 5 格并入减仓
@@ -100,18 +107,18 @@ const ENTRY = 72;
   );
   const scaleTrade = result.trades.find((t) => t.reason.includes("涨 10%"));
   ok(scaleTrade != null, "减仓明细存在");
-  ok(scaleTrade!.reason.includes("10%"), "减仓比例为 10%");
+  ok(scaleTrade!.reason.includes("减仓 5%"), `单档减仓比例为 5%，实际 ${scaleTrade!.reason}`);
 }
 
-// 7. 减仓不会把持仓市值压到总权益 5% 以下
+// 7. 减仓不会把持仓市值压到总权益 10% 以下
 {
   const result = run([ENTRY, 79.2, 79.2, 79.2], { scalePct: 0.9 });
   eq(result.stats.cutsScale, 1, "涨 10% 触发一次减仓");
   const cut = result.trades.find((t) => t.reason.includes("减仓"));
   ok(cut != null, "减仓明细存在");
   ok(
-    cut!.positionPct >= 0.05 && cut!.positionPct < 0.07,
-    `减仓后停在该轮 5% 权益底仓（向上取整到整手），实际 ${(cut!.positionPct * 100).toFixed(1)}%`,
+    cut!.positionPct >= 0.1 && cut!.positionPct < 0.13,
+    `减仓后停在该轮 10% 权益底仓（向上取整到整手），实际 ${(cut!.positionPct * 100).toFixed(1)}%`,
   );
   ok(cut!.shares < 2000, `没有一次卖光，实际卖出 ${cut!.shares} 股`);
 }
@@ -182,12 +189,13 @@ const ENTRY = 72;
   const cells = Math.floor(DEFAULT_PARAMS.gridBand / DEFAULT_PARAMS.gridStep + 1e-9);
   eq(cells, 5, "默认 ±10% 区间、2% 间距是 5 格");
   eq(DEFAULT_PARAMS.addCount, 2, "默认最多加仓两次");
-  eq(DEFAULT_PARAMS.floorPct, 0.05, "默认底仓为 5% 总权益");
+  eq(Math.round(DEFAULT_PARAMS.addPct * 100), 5, "默认每次加仓 5% 权益");
+  eq(DEFAULT_PARAMS.floorPct, 0.1, "默认底仓为 10% 总权益");
   eq(DEFAULT_PARAMS.balancePct, 0.3, "默认平衡目标 30% 总权益");
-  eq(DEFAULT_PARAMS.scalePct, 0.1, "默认每档减 10%");
+  eq(DEFAULT_PARAMS.scalePct, 0.05, "默认每档减 5%");
   eq(DEFAULT_PARAMS.balanceMode, "cross", "默认平衡只在首次站上三线时做");
   eq(Math.round(DEFAULT_PARAMS.entryPct * 100), 30, "默认建仓 30% 总权益");
-  eq(Math.round(DEFAULT_PARAMS.gridCellPct * 100), 3, "默认每格 3%");
+  eq(Math.round(DEFAULT_PARAMS.gridCellPct * 100), 2, "默认每格 2%");
   eq(Math.round(DEFAULT_PARAMS.gridStep * 100), 2, "默认网格步进 2%");
   eq(Math.round(DEFAULT_PARAMS.gridBand * 100), 10, "默认网格上下限 10%");
 }

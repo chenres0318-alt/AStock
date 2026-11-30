@@ -5,18 +5,18 @@
  *
  * 1. 建仓：空仓（或仓位不足）时，收盘同时低于 MA60/MA120/MA250，且**首次**上穿 MA5，
  *    把持仓市值补到总权益的 30%（不足则补、多则不管）。
- * 2. 网格：以建仓日收盘价为基准价，±10% 区间、2% 一格（上下各 5 格），每格 3% 总权益。
+ * 2. 网格：以建仓日收盘价为基准价，±10% 区间、2% 一格（上下各 5 格），每格 2% 总权益。
  *    向下逐格买入，向上逐格卖出，每格只成交一次。
  * 3. 停网格：跌破 -10% 停（之后反弹回 -8% 自动重启，已成交格不重复买）；
  *    涨到 +10% 停；或收盘同时站上三条均线停。
- * 4. 加仓：自基准价跌 20%、30% 各加一次「初始建仓股数」，最多两次。
+ * 4. 加仓：自基准价跌 20%、30% 各加一次，每次买 5% 总权益的市值，最多两次。
  * 5. 平衡：收盘同时站上三条均线时，把持仓市值对齐到总权益的 30%——
  *    低于则补、高于则减。balanceMode 决定触发口径：
  *    "cross"（默认）只在"首次站上"那一天做一次；"state" 每天检查。
  *    做成每日状态会把减仓 B 卖出的份额次日又买回来，白白付两次费用，故默认用 cross。
- * 6. 减仓 B：自基准价每涨 10% 卖出当前持仓市值的 10%，卖完持仓市值不低于总权益的 5%。
+ * 6. 减仓 B：自基准价每涨 10% 卖出当前持仓市值的 5%，卖完持仓市值不低于总权益的 10%。
  *    涨到 +10% 那一档与网格第 5 格合并，只减仓不单卖格子。
- * 7. 不设清仓：任何情况下都留有 5% 权益的底仓，本策略永续持有。
+ * 7. 不设清仓：任何情况下都留有 10% 权益的底仓，本策略永续持有。
  *
  * 成交假设：信号在收盘产生，次日开盘价成交，含双边滑点与费用；A 股一手 100 股。
  */
@@ -48,6 +48,8 @@ export type BtParams = {
   gridCellPct: number;
   /** 每次加仓的额外跌幅 */
   addDrop: number;
+  /** 每次加仓买入的市值占总权益比例 */
+  addPct: number;
   /** 最多加仓次数 */
   addCount: number;
   /** 减仓 B 的涨幅档位 */
@@ -66,19 +68,22 @@ export type BtParams = {
   sellFee: number;
   /** 单边滑点 */
   slippage: number;
-};export const DEFAULT_PARAMS: BtParams = {
+};
+
+export const DEFAULT_PARAMS: BtParams = {
   initialCapital: 500_000,
   entryMa: 5,
   maPeriods: [60, 120, 250],
   entryPct: 0.3,
   gridStep: 0.02,
   gridBand: 0.1,
-  gridCellPct: 0.03,
+  gridCellPct: 0.02,
   addDrop: 0.1,
+  addPct: 0.05,
   addCount: 2,
   scaleStep: 0.1,
-  scalePct: 0.1,
-  floorPct: 0.05,
+  scalePct: 0.05,
+  floorPct: 0.1,
   balancePct: 0.3,
   balanceMode: "cross",
   buyFee: 0.00026,
@@ -177,7 +182,6 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
   let feeTotal = 0;
 
   let entryPrice = 0;
-  let baseShares = 0;
   let roundActive = false;
   let gridActive = false;
   let dipHalted = false;
@@ -231,9 +235,8 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
     });
   };
 
-  const resetRound = (price: number, targetShares: number) => {
+  const resetRound = (price: number) => {
     entryPrice = price;
-    baseShares = targetShares;
     roundActive = true;
     gridActive = true;
     dipHalted = false;
@@ -315,7 +318,7 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
         if (gap >= LOT) {
           const isNewRound = !roundActive || shares <= 0;
           pending.push({ side: "buy", reason: isNewRound ? "建仓" : "补足建仓", shares: gap });
-          resetRound(close, isNewRound ? target : Math.max(baseShares, target));
+          resetRound(close);
           acted = true;
         }
       }
@@ -339,12 +342,14 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
           }
         }
 
-        // 2.3 减仓 B：每涨一个档位卖出当前持仓市值的 10%，市值不低于权益的 5%
+        // 2.3 减仓 B：每涨一个档位卖出当前持仓市值的 5%，市值不低于权益的 10%
         const scaleTargetLevel = p.scaleStep * (scaleLevel + 1);
         if (!acted && entryPrice > 0 && close / entryPrice - 1 >= scaleTargetLevel) {
           scaleLevel += 1;
           const keepByFloor = lotUp((equity2 * p.floorPct) / close);
-          const target = Math.max(keepByFloor, shares - lot(shares * p.scalePct));
+          // 5% 折算成股数常不足一手，按整手向下取整会变成 0；这里至少减一手，否则档位被白白消耗
+          const cutTarget = Math.max(LOT, lot(shares * p.scalePct));
+          const target = Math.max(keepByFloor, shares - cutTarget);
           const sellShares = lot(shares - target);
           if (sellShares >= LOT) {
             pending.push({
@@ -358,11 +363,11 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
           acted = true;
         }
 
-        // 2.4 加仓：跌 20%、30% 各一次，最多两次
+        // 2.4 加仓：跌 20%、30% 各买一次 5% 权益的市值，最多两次
         if (!acted && addsDone < p.addCount) {
           const dropLevel = p.gridBand + p.addDrop * (addsDone + 1);
           if (entryPrice > 0 && close <= entryPrice * (1 - dropLevel)) {
-            const addShares = lot(baseShares);
+            const addShares = lot((equity2 * p.addPct) / close);
             if (addShares >= LOT) {
               pending.push({
                 side: "buy",
