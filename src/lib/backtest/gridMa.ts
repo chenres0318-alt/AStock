@@ -10,10 +10,13 @@
  * 3. 停网格：跌破 -10% 停（之后反弹回 -8% 自动重启，已成交格不重复买）；
  *    涨到 +10% 停；或收盘同时站上三条均线停。
  * 4. 加仓：自基准价跌 20%、30% 各加一次「初始建仓股数」，最多两次。
- * 5. 清仓：本轮曾同时站上三条均线（MA60/120/250），之后收盘重新跌破全部三条，直接清空离场。
- *    建仓时本来就在三线之下，所以必须"先站上过"才会触发，不会买入即清仓。
- * 6. 减仓 B：自基准价每涨 10% 减当前持仓的 20%，地板为本轮建仓股数的 40%。
+ * 5. 加仓 ③：收盘同时站上三条均线时，若持仓低于底仓，补回底仓股数。
+ *    注意：减仓 B 的地板就是底仓，而网格卖出不超过网格买入，净持仓不会低于建仓股数，
+ *    因此这一条目前是规则上的兜底，实测 21 只 ETF 从未触发（要让它生效需把底仓口径
+ *    改成"占权益比例"，或允许减仓 B 减到地板以下）。
+ * 6. 减仓 B：自基准价每涨 10% 减当前持仓的 10%，地板为底仓（本轮建仓股数的 30%）。
  *    涨到 +10% 那一档与网格第 5 格合并，只减仓不单卖格子。
+ * 7. 不设清仓：跌破均线只由减仓 B 逐档削减，始终留有底仓，本策略永续持有。
  *
  * 成交假设：信号在收盘产生，次日开盘价成交，含双边滑点与费用；A 股一手 100 股。
  */
@@ -49,9 +52,9 @@ export type BtParams = {
   addCount: number;
   /** 减仓 B 的涨幅档位 */
   scaleStep: number;
-  /** 减仓 B 每次减掉的比例 */
+  /** 减仓 B 每次减掉当前持仓的比例 */
   scalePct: number;
-  /** 地板：不低于本轮建仓股数的该比例 */
+  /** 底仓：不低于本轮建仓股数的该比例 */
   keepFloor: number;
   /** 买入费用率（佣金+过户费） */
   buyFee: number;
@@ -70,8 +73,8 @@ export type BtParams = {
   addDrop: 0.1,
   addCount: 2,
   scaleStep: 0.1,
-  scalePct: 0.2,
-  keepFloor: 0.4,
+  scalePct: 0.1,
+  keepFloor: 0.3,
   buyFee: 0.00026,
   sellFee: 0.00076,
   slippage: 0.0005,
@@ -115,8 +118,8 @@ export type BtStats = {
   gridBuys: number;
   gridSells: number;
   adds: number;
-  /** 三线全破清仓的次数 */
-  clears: number;
+  /** 站上三线时补足底仓的次数 */
+  topUps: number;
   cutsScale: number;
   winRate: number;
   avgPositionPct: number;
@@ -174,8 +177,6 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
   let dipHalted = false;
   const bought = new Set<number>();
   const sold = new Set<number>();
-  /** 本轮是否出现过"收盘同时站上三条均线"，清仓的前置条件 */
-  let aboveAllSeen = false;
   let addsDone = 0;
   let scaleLevel = 0;
   let smallCell = false;
@@ -193,7 +194,7 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
   let gridBuys = 0;
   let gridSells = 0;
   let adds = 0;
-  let clears = 0;
+  let topUps = 0;
   let cutsScale = 0;
   let winCount = 0;
   let closeCount = 0;
@@ -230,7 +231,6 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
     dipHalted = false;
     bought.clear();
     sold.clear();
-    aboveAllSeen = false;
     addsDone = 0;
     scaleLevel = 0;
   };
@@ -313,30 +313,11 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
       }
 
       if (roundActive && !acted && shares > 0) {
-        // 2.2 记录"本轮出现过收盘同时站上三线"，作为清仓的前置条件
-        if (allAbove) aboveAllSeen = true;
-
-        // 2.3 清仓：曾站上三线，之后收盘重新跌破全部三条 → 全平离场，本轮结束
-        if (aboveAllSeen && allBelow) {
-          if (shares > 0) {
-            pending.push({
-              side: "sell",
-              reason: "跌破全部三条均线清仓",
-              shares,
-            });
-            clears += 1;
-          }
-          aboveAllSeen = false;
-          roundActive = false;
-          gridActive = false;
-          dipHalted = false;
-          acted = true;
-        }
-
-        // 2.4 减仓 B：每涨一个档位减 20%，地板为本轮建仓股数的 40%（一天只触发一档）
         const floorShares = lotUp(baseShares * p.keepFloor);
+
+        // 2.2 减仓 B：每涨一个档位减当前持仓 10%，地板为底仓（一天只触发一档）
         const scaleTargetLevel = p.scaleStep * (scaleLevel + 1);
-        if (!acted && entryPrice > 0 && close / entryPrice - 1 >= scaleTargetLevel) {
+        if (entryPrice > 0 && close / entryPrice - 1 >= scaleTargetLevel) {
           scaleLevel += 1;
           const cut = lot(shares * p.scalePct);
           const target = Math.max(floorShares, shares - cut);
@@ -353,7 +334,7 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
           acted = true;
         }
 
-        // 2.5 加仓：跌 20%、30% 各一次，最多两次
+        // 2.3 加仓：跌 20%、30% 各一次，最多两次
         if (!acted && addsDone < p.addCount) {
           const dropLevel = p.gridBand + p.addDrop * (addsDone + 1);
           if (entryPrice > 0 && close <= entryPrice * (1 - dropLevel)) {
@@ -371,7 +352,17 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
           }
         }
 
-        // 2.6 网格
+        // 2.4 加仓 ③：站上三线时若持仓被网格卖穿了底仓，补回底仓股数
+        if (!acted && allAbove && shares < floorShares) {
+          const gap = lot(floorShares - shares);
+          if (gap >= LOT) {
+            pending.push({ side: "buy", reason: "站上三线补足底仓", shares: gap });
+            topUps += 1;
+            acted = true;
+          }
+        }
+
+        // 2.5 网格
         if (!acted && gridActive) {
           for (let k = 1; k <= cells; k += 1) {
             const buyLevel = entryPrice * (1 - k * p.gridStep);
@@ -409,7 +400,7 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
             gridActive = false;
           }
         } else if (!acted && dipHalted && entryPrice > 0) {
-          // 2.7 跌破 -10% 后反弹回 -8%，网格重启
+          // 2.6 跌破 -10% 后反弹回 -8%，网格重启
           if (close >= entryPrice * (1 - p.gridBand + p.gridStep)) {
             gridActive = true;
             dipHalted = false;
@@ -456,7 +447,7 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
     gridBuys,
     gridSells,
     adds,
-    clears,
+    topUps,
     cutsScale,
     winRate: closeCount ? winCount / closeCount : 0,
     avgPositionPct: posDays ? posSum / posDays : 0,

@@ -100,10 +100,10 @@ const ENTRY = 72;
   );
   const scaleTrade = result.trades.find((t) => t.reason.includes("涨 10%"));
   ok(scaleTrade != null, "减仓明细存在");
-  ok(scaleTrade!.reason.includes("20%"), "减仓比例为 20%");
+  ok(scaleTrade!.reason.includes("10%"), "减仓比例为 10%");
 }
 
-// 7. 持续上涨时仓位被削到底但不再低于本轮建仓的 40%
+// 7. 持续上涨时仓位被逐档削薄，但始终不低于本轮建仓份额的 30% 底仓
 {
   const result = run([ENTRY, 73.4, 79.2, 86.4, 93.6, 100.8, 108, 115.2, 122.4]);
   ok(result.stats.cutsScale >= 4, `连续涨 10% 连续减仓，实际 ${result.stats.cutsScale}`);
@@ -114,14 +114,15 @@ const ENTRY = 72;
   const lastCut = cutTrades[cutTrades.length - 1];
   ok(lastCut != null, "有按档位减仓的记录");
   ok(
-    lastCut.shares < cutTrades[0].shares,
-    `越往后每次减掉的股数越少（等比减仓），最后 ${lastCut.shares} 股 < 首次 ${cutTrades[0].shares} 股`,
+    lastCut.shares <= cutTrades[0].shares,
+    `减仓股数不会越减越多，最后 ${lastCut.shares} 股 ≤ 首次 ${cutTrades[0].shares} 股`,
   );
-  const lastCurve = result.curve[result.curve.length - 1];
-  ok(lastCurve.positionValue > 0, "地板之上仍持有市值");
+  const baseShares = result.trades[0].shares;
+  const finalShares = Math.round(result.curve[result.curve.length - 1].positionValue / 122.4);
+  ok(finalShares >= baseShares * 0.3, `底仓不低于建仓份额的 30%，实际 ${finalShares}/${baseShares}`);
 }
 
-// 8. 站上三线后三线全破 → 清仓离场
+// 8. 不再清仓：站上三线后又全部跌破，仓位仍保留，只由减仓 B 逐档削减
 {
   const tail = [ENTRY];
   let price = ENTRY;
@@ -134,19 +135,27 @@ const ENTRY = 72;
     tail.push(price);
   }
   const result = run(tail);
-  ok(result.stats.clears >= 1, `三线全破触发清仓，实际 ${result.stats.clears}`);
-  const clear = result.trades.find((t) => t.reason.includes("清仓"));
-  ok(clear != null, "清仓明细存在");
-  eq(clear!.side, "sell", "清仓是卖出");
   const last = result.curve[result.curve.length - 1];
-  eq(last.positionValue, 0, `清仓后不再持仓，实际市值 ${last.positionValue}`);
+  ok(last.positionValue > 0, `跌破三线后仍持有底仓，实际市值 ${last.positionValue}`);
+  ok(!result.trades.some((t) => t.reason.includes("清仓")), "引擎里已经没有清仓动作");
+  ok(result.stats.cutsScale >= 1, `上涨段至少减仓一次，实际 ${result.stats.cutsScale}`);
 }
 
-// 8b. 建仓时本来就在三线之下，不能立刻把仓位清掉
+// 8b. 建仓时本来就在三线之下，不能立刻把仓位卖掉
 {
   const result = run([ENTRY, ENTRY, ENTRY, ENTRY]);
-  eq(result.stats.clears, 0, "刚建仓不会触发清仓");
   eq(result.stats.sells, 0, "刚建仓没有卖出");
+  eq(result.stats.cutsScale, 0, "刚建仓不触发减仓");
+}
+
+// 8c. 加仓 ③ 只在持仓低于底仓时补，正常持仓不会被额外买入
+{
+  const result = run([ENTRY, 80, 86, 86]);
+  eq(result.stats.topUps, 0, "仓位高于底仓时不补底仓");
+  ok(
+    !result.trades.some((t) => t.reason.includes("补足底仓")),
+    "没有多余的补底仓成交",
+  );
 }
 
 // 9. 费用与滑点让成交价偏离收盘价
@@ -163,9 +172,12 @@ const ENTRY = 72;
   const cells = Math.floor(DEFAULT_PARAMS.gridBand / DEFAULT_PARAMS.gridStep + 1e-9);
   eq(cells, 5, "默认 ±10% 区间、2% 间距是 5 格");
   eq(DEFAULT_PARAMS.addCount, 2, "默认最多加仓两次");
-  eq(DEFAULT_PARAMS.keepFloor, 0.4, "默认保留 40%");
+  eq(DEFAULT_PARAMS.keepFloor, 0.3, "默认保留 30% 底仓");
+  eq(DEFAULT_PARAMS.scalePct, 0.1, "默认每档减 10%");
   eq(Math.round(DEFAULT_PARAMS.entryPct * 100), 25, "默认建仓 25%");
   eq(Math.round(DEFAULT_PARAMS.gridCellPct * 100), 3, "默认每格 3%");
+  eq(Math.round(DEFAULT_PARAMS.gridStep * 100), 2, "默认网格步进 2%");
+  eq(Math.round(DEFAULT_PARAMS.gridBand * 100), 10, "默认网格上下限 10%");
 }
 
 console.log("backtest gridMa checks passed");
