@@ -26,6 +26,7 @@ type ScanRow = {
   note: string;
   from: string;
   to: string;
+  source?: string;
   stats: BtStats | null;
   error?: string;
 };
@@ -455,6 +456,11 @@ export default function Backtest() {
               </tbody>
             </table>
           </div>
+          {scan.some((row) => row.source === "tencent-recent") ? (
+            <div className="border-t border-line px-3 py-2 text-[11px] text-mute">
+              部分标的只取到最近 640 根日 K（长历史数据源被限流），这些行的区间明显偏短，结论仅供参考。
+            </div>
+          ) : null}
         </section>
       ) : null}
 
