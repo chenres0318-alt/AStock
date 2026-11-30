@@ -126,6 +126,7 @@ export async function fetchTencentKline(code: string, period: KlinePeriod, count
 /**
  * 指定日期区间的日 K（前复权），用于回测拉长历史。
  * newfqkline 最多只给 640 根，fqkline 带 start/end 才能往回翻，因此长历史靠多次分段拼接。
+ * web.ifzq 在请求密集时会跳 WAF 拦截页（HTTP 501），ifzq 是同一份数据、限流更宽松，优先用它。
  */
 export async function fetchTencentKlineRange(
   code: string,
@@ -134,10 +135,20 @@ export async function fetchTencentKlineRange(
   count = 640,
 ): Promise<KBar[]> {
   const tx = toTencentCode(code);
-  const url = `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${tx},day,${start},${end},${count},qfq`;
-  const json = await fetchJson<TencentKlinePayload>(url, { referer: "https://gu.qq.com/" });
-  const node = json.data?.[tx];
-  return parseKlineRows(node?.qfqday ?? node?.day);
+  const path = `/appstock/app/fqkline/get?param=${tx},day,${start},${end},${count},qfq`;
+  let lastError: unknown;
+  for (const host of ["https://ifzq.gtimg.cn", "https://web.ifzq.gtimg.cn"]) {
+    try {
+      const json = await fetchJson<TencentKlinePayload>(`${host}${path}`, { referer: "https://gu.qq.com/" });
+      const node = json.data?.[tx];
+      const bars = parseKlineRows(node?.qfqday ?? node?.day);
+      if (bars.length) return bars;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  if (lastError) throw lastError instanceof Error ? lastError : new Error("K 线区间数据不可用");
+  return [];
 }
 
 type MklinePayload = {

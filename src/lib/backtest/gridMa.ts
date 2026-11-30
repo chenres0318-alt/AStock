@@ -10,8 +10,8 @@
  * 3. 停网格：跌破 -10% 停（之后反弹回 -8% 自动重启，已成交格不重复买）；
  *    涨到 +10% 停；或收盘同时站上三条均线停。
  * 4. 加仓：自基准价跌 20%、30% 各加一次「初始建仓股数」，最多两次。
- * 5. 减仓 A：本轮曾站上过某条均线，之后跌破其中价格最先碰到的那条（均线值最大者），
- *    直接减到当前持仓的 40%，同时本轮网格作废。
+ * 5. 清仓：本轮曾同时站上三条均线（MA60/120/250），之后收盘重新跌破全部三条，直接清空离场。
+ *    建仓时本来就在三线之下，所以必须"先站上过"才会触发，不会买入即清仓。
  * 6. 减仓 B：自基准价每涨 10% 减当前持仓的 20%，地板为本轮建仓股数的 40%。
  *    涨到 +10% 那一档与网格第 5 格合并，只减仓不单卖格子。
  *
@@ -115,7 +115,8 @@ export type BtStats = {
   gridBuys: number;
   gridSells: number;
   adds: number;
-  cutsMa: number;
+  /** 三线全破清仓的次数 */
+  clears: number;
   cutsScale: number;
   winRate: number;
   avgPositionPct: number;
@@ -173,7 +174,8 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
   let dipHalted = false;
   const bought = new Set<number>();
   const sold = new Set<number>();
-  const touched = new Set<number>();
+  /** 本轮是否出现过"收盘同时站上三条均线"，清仓的前置条件 */
+  let aboveAllSeen = false;
   let addsDone = 0;
   let scaleLevel = 0;
   let smallCell = false;
@@ -191,7 +193,7 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
   let gridBuys = 0;
   let gridSells = 0;
   let adds = 0;
-  let cutsMa = 0;
+  let clears = 0;
   let cutsScale = 0;
   let winCount = 0;
   let closeCount = 0;
@@ -228,7 +230,7 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
     dipHalted = false;
     bought.clear();
     sold.clear();
-    touched.clear();
+    aboveAllSeen = false;
     addsDone = 0;
     scaleLevel = 0;
   };
@@ -311,40 +313,23 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
       }
 
       if (roundActive && !acted && shares > 0) {
-        // 2.2 站上记录：本轮曾站上过哪几条均线
-        for (let k = 0; k < p.maPeriods.length; k += 1) {
-          const ma = mas[k];
-          if (ma != null && close > ma) touched.add(p.maPeriods[k]);
-        }
+        // 2.2 记录"本轮出现过收盘同时站上三线"，作为清仓的前置条件
+        if (allAbove) aboveAllSeen = true;
 
-        // 2.3 减仓 A：跌破曾站上的均线里价格最先碰到的那条
-        let firstBrokenMa: number | null = null;
-        let firstBrokenPeriod = 0;
-        for (let k = 0; k < p.maPeriods.length; k += 1) {
-          const period = p.maPeriods[k];
-          const ma = mas[k];
-          if (ma == null || !touched.has(period) || close >= ma) continue;
-          if (firstBrokenMa == null || ma > firstBrokenMa) {
-            firstBrokenMa = ma;
-            firstBrokenPeriod = period;
-          }
-        }
-        if (firstBrokenMa != null) {
-          // 保留部分向上取整到整手，并受本轮底仓线约束，避免反复跌破把仓位磨成零
-          const floorShares = lotUp(baseShares * p.keepFloor);
-          const keep = Math.max(lotUp(shares * p.keepFloor), floorShares);
-          const sellShares = lot(shares - keep);
-          if (sellShares >= LOT) {
+        // 2.3 清仓：曾站上三线，之后收盘重新跌破全部三条 → 全平离场，本轮结束
+        if (aboveAllSeen && allBelow) {
+          if (shares > 0) {
             pending.push({
               side: "sell",
-              reason: `跌破 ${firstBrokenPeriod} 日线减仓`,
-              shares: sellShares,
+              reason: "跌破全部三条均线清仓",
+              shares,
             });
-            cutsMa += 1;
+            clears += 1;
           }
-          // 清空"已站上"记录：价格必须先重新站上均线，才会再次触发减仓
-          touched.clear();
+          aboveAllSeen = false;
+          roundActive = false;
           gridActive = false;
+          dipHalted = false;
           acted = true;
         }
 
@@ -471,7 +456,7 @@ export function runBacktest(bars: BtBar[], params: BtParams = DEFAULT_PARAMS): B
     gridBuys,
     gridSells,
     adds,
-    cutsMa,
+    clears,
     cutsScale,
     winRate: closeCount ? winCount / closeCount : 0,
     avgPositionPct: posDays ? posSum / posDays : 0,

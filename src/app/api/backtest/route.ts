@@ -47,7 +47,7 @@ export async function GET(request: Request) {
     if (searchParams.get("scan") === "1") {
       const items = await mapPool(BACKTEST_ETFS, 4, async (etf) => {
         try {
-          const bars = await fetchLongDailyBars(etf.code, years);
+          const { bars, source } = await fetchLongDailyBars(etf.code, years);
           const params = buildParams(searchParams, etf.code);
           const result = runBacktest(bars, params);
           return {
@@ -57,6 +57,7 @@ export async function GET(request: Request) {
             note: etf.note ?? "",
             from: bars[0]?.time ?? "",
             to: bars[bars.length - 1]?.time ?? "",
+            source,
             stats: result.stats,
           };
         } catch (error) {
@@ -81,25 +82,32 @@ export async function GET(request: Request) {
     const code = searchParams.get("code");
     if (!code) return NextResponse.json({ error: "缺少 code" }, { status: 400 });
 
-    const klines = await fetchLongDailyBars(code, years);
+    const { bars: klines, source } = await fetchLongDailyBars(code, years);
     if (!klines.length) {
       return NextResponse.json({ error: "没有取到日 K 数据" }, { status: 502 });
     }
 
     const result = runBacktest(klines, buildParams(searchParams, code));
     const etf = isEtf(code);
+    const warnings = [...result.warnings];
+    if (source === "tencent-recent") {
+      warnings.push(
+        `长历史数据源不可用，本次只取到最近 ${klines.length} 根日 K，MA250 预热后可交易区间很短`,
+      );
+    }
 
     return NextResponse.json({
       code,
       name: etfName(toTencentCode(code)),
       etf,
       years,
+      source,
       range: { from: klines[0].time, to: klines[klines.length - 1].time, bars: klines.length },
       params: result.params,
       stats: result.stats,
       trades: result.trades,
       curve: result.curve,
-      warnings: result.warnings,
+      warnings,
     });
   } catch (error) {
     return fail(error);

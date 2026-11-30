@@ -121,13 +121,32 @@ const ENTRY = 72;
   ok(lastCurve.positionValue > 0, "地板之上仍持有市值");
 }
 
-// 8. 站上均线后又跌破，触发减仓 A
+// 8. 站上三线后三线全破 → 清仓离场
 {
-  const result = run([ENTRY, 74, 77, 80, 83, 86, 89, 88, 84, 79, 79]);
-  ok(result.stats.cutsMa >= 1, `跌破曾站上的均线触发减仓，实际 ${result.stats.cutsMa}`);
-  const cut = result.trades.find((t) => t.reason.includes("跌破"));
-  ok(cut != null, "减仓 A 明细存在");
-  ok(/跌破 \d+ 日线减仓/.test(cut!.reason), `减仓 A 标注了跌破的均线，实际 ${cut!.reason}`);
+  const tail = [ENTRY];
+  let price = ENTRY;
+  for (let i = 0; i < 24; i += 1) {
+    price += 2;
+    tail.push(price);
+  }
+  for (let i = 0; i < 24; i += 1) {
+    price -= 3;
+    tail.push(price);
+  }
+  const result = run(tail);
+  ok(result.stats.clears >= 1, `三线全破触发清仓，实际 ${result.stats.clears}`);
+  const clear = result.trades.find((t) => t.reason.includes("清仓"));
+  ok(clear != null, "清仓明细存在");
+  eq(clear!.side, "sell", "清仓是卖出");
+  const last = result.curve[result.curve.length - 1];
+  eq(last.positionValue, 0, `清仓后不再持仓，实际市值 ${last.positionValue}`);
+}
+
+// 8b. 建仓时本来就在三线之下，不能立刻把仓位清掉
+{
+  const result = run([ENTRY, ENTRY, ENTRY, ENTRY]);
+  eq(result.stats.clears, 0, "刚建仓不会触发清仓");
+  eq(result.stats.sells, 0, "刚建仓没有卖出");
 }
 
 // 9. 费用与滑点让成交价偏离收盘价
