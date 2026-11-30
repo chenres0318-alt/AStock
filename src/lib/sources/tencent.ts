@@ -123,6 +123,23 @@ export async function fetchTencentKline(code: string, period: KlinePeriod, count
   return parseKlineRows(preferred);
 }
 
+/**
+ * 指定日期区间的日 K（前复权），用于回测拉长历史。
+ * newfqkline 最多只给 640 根，fqkline 带 start/end 才能往回翻，因此长历史靠多次分段拼接。
+ */
+export async function fetchTencentKlineRange(
+  code: string,
+  start: string,
+  end: string,
+  count = 640,
+): Promise<KBar[]> {
+  const tx = toTencentCode(code);
+  const url = `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${tx},day,${start},${end},${count},qfq`;
+  const json = await fetchJson<TencentKlinePayload>(url, { referer: "https://gu.qq.com/" });
+  const node = json.data?.[tx];
+  return parseKlineRows(node?.qfqday ?? node?.day);
+}
+
 type MklinePayload = {
   data?: Record<
     string,

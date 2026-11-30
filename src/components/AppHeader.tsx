@@ -10,6 +10,7 @@ const LINKS = [
   { href: "/quotes", label: "行情" },
   { href: "/screener", label: "选股" },
   { href: "/holdings", label: "持仓" },
+  { href: "/backtest", label: "回测" },
   { href: "/analyze", label: "分析" },
 ];
 
