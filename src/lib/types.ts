@@ -119,25 +119,24 @@ export type KlinePeriod = "day" | "week" | "month";
 export type ScreenerHit = {
   code: string;
   name: string;
+  /** 股票还是场内 ETF。ETF 不套主板前缀过滤，板块列固定显示 ETF。 */
+  kind: "stock" | "etf";
   price: number;
   pct: number | null;
   turnover: number | null;
-  amplitudePct: number | null;
-  ma4: number;
-  ma7: number;
-  ma5: number;
-  dif: number;
-  dea: number;
-  hist: number;
-  /** 周 K 连续呈 MA4>MA7>MA10 的周数（含当周）。 */
-  standDays: number;
-  weekDays: number;
-  /** 日 K 连续站上 MA4 且 MA4>MA7>MA10 且三线向上的天数。 */
-  dayDays: number;
+  /** 多头 = MA10 在 MA60 上方（回踩后再上）；空头 = MA10 在 MA60 下方（下跌中反抽）。 */
+  trend: "bull" | "bear";
+  /** MA5 在 MA10 上方的连续交易日数，上叉当天为 1。 */
+  crossDays: number;
+  /** MA5 上叉 MA10 的那根日 K 日期。 */
+  crossAt: string;
+  /** 当日 MA5，用来对照收盘价站上多少。 */
+  ma5: number | null;
   reasons: string[];
   sector: string | null;
   sectorCode: string | null;
-  boards?: Array<{ code: string; name: string; days?: number }>;
+  /** ma5 标记该板块本身也站上 MA5 或 MA5>MA10，是它把这票顶进榜的。 */
+  boards?: Array<{ code: string; name: string; days?: number; ma5?: boolean }>;
 };
 
 export type HoldingItem = {
@@ -150,8 +149,8 @@ export type HoldingItem = {
 export type HoldingAdvice = {
   action: "hold" | "exit";
   label: "继续持有" | "离场清仓";
-  stockOnMa4: boolean;
-  sectorOnMa4: boolean;
+  stockOnMa5: boolean;
+  sectorOnMa5: boolean;
   sectorInRedBox: boolean;
   conceptInRedBox: boolean;
   stockCloseDown: boolean;

@@ -26,11 +26,11 @@ type Report = {
   roster?: TrendBox["roster"];
   pct5: number | null;
   memberCount: number;
-  onMa4?: boolean;
+  onMa5?: boolean;
 };
 
-function liveOffMa4Label(name: string, live: boolean, offMa4: boolean): string {
-  return live && offMa4 ? `${name}(未站上4日线)` : name;
+function liveOffMa5Label(name: string, live: boolean, offMa5: boolean): string {
+  return live && offMa5 ? `${name}(未站上5日线)` : name;
 }
 
 async function readJson<T>(url: string, timeoutMs = 120_000): Promise<T> {
@@ -64,7 +64,7 @@ export default function SectorTrendView() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [liveCodes, setLiveCodes] = useState<string[]>([]);
-  const [offMa4Codes, setOffMa4Codes] = useState<string[]>([]);
+  const [offMa5Codes, setOffMa5Codes] = useState<string[]>([]);
   const [liveHydrated, setLiveHydrated] = useState(false);
   const [industryLiveReady, setIndustryLiveReady] = useState(false);
   const [conceptLiveReady, setConceptLiveReady] = useState(false);
@@ -162,16 +162,16 @@ export default function SectorTrendView() {
 
   useEffect(() => {
     let cancelled = false;
-    const ingest = (data: { codes?: string[]; offMa4?: string[] }, scope: "industry" | "concept") => {
+    const ingest = (data: { codes?: string[]; offMa5?: string[] }, scope: "industry" | "concept") => {
       if (cancelled) return;
       const incoming = data.codes ?? [];
       if (!incoming.length) return;
-      const incomingOff = data.offMa4 ?? [];
+      const incomingOff = data.offMa5 ?? [];
       setLiveCodes((prev) => ingestLiveScan(prev, incoming, new Set(), scope));
-      setOffMa4Codes((prev) => ingestLiveScan(prev, incomingOff, new Set(), scope));
+      setOffMa5Codes((prev) => ingestLiveScan(prev, incomingOff, new Set(), scope));
     };
     const load = (url: string, scope: "industry" | "concept", attempt: number, onDone?: () => void) => {
-      readJson<{ codes: string[]; offMa4?: string[] }>(url, 120_000)
+      readJson<{ codes: string[]; offMa5?: string[] }>(url, 120_000)
         .then((data) => {
           ingest(data, scope);
           if (!cancelled) onDone?.();
@@ -190,7 +190,7 @@ export default function SectorTrendView() {
   }, []);
 
   const liveSet = useMemo(() => new Set(liveCodes), [liveCodes]);
-  const offMa4Set = useMemo(() => new Set(offMa4Codes), [offMa4Codes]);
+  const offMa5Set = useMemo(() => new Set(offMa5Codes), [offMa5Codes]);
   const selected = report?.trends.find((item) => item.start === picked) ?? report?.trends.at(-1) ?? null;
   const upTotal =
     report?.board.upCount != null
@@ -205,14 +205,14 @@ export default function SectorTrendView() {
           <div>
             <div className="text-sm">近期趋势捕捉</div>
             <div className="mt-1 max-w-3xl text-xs leading-5 text-mute">
-              日 K 的 MA4&gt;MA7，按趋势开始画出红框。之后只要指数还没低于日线 MA7，框延伸到最新一根。日收盘低于 MA7，改成灰框，停在跌破前最后一根。
+              日 K 的 MA5&gt;MA10，按趋势开始画出红框。之后只要指数还没低于日线 MA10，框延伸到最新一根。日收盘低于 MA10，改成灰框，停在跌破前最后一根。
             </div>
           </div>
           <BoardPicker
             boards={boards}
             code={code}
             liveCodes={liveSet}
-            offMa4Codes={offMa4Set}
+            offMa5Codes={offMa5Set}
             industryLiveReady={industryLiveReady}
             conceptLiveReady={conceptLiveReady}
             conceptCatalogReady={conceptCatalogReady}
@@ -223,7 +223,7 @@ export default function SectorTrendView() {
           <div className="mt-3 flex flex-wrap items-baseline gap-x-6 gap-y-2">
             <div>
               <div className={liveSet.has(report.board.code) ? "text-lg text-up" : "text-lg"}>
-                {liveOffMa4Label(report.board.name, liveSet.has(report.board.code), offMa4Set.has(report.board.code))}
+                {liveOffMa5Label(report.board.name, liveSet.has(report.board.code), offMa5Set.has(report.board.code))}
               </div>
               <div className="text-[11px] text-mute">{report.board.code}</div>
             </div>
@@ -275,9 +275,9 @@ export default function SectorTrendView() {
             </div>
           ) : null}
           <div className="mt-4 border-t border-line pt-3">
-            <div className="text-sm">站上MA4</div>
+            <div className="text-sm">站上MA5</div>
             <div className="mt-1 text-[11px] leading-4 text-mute">
-              现价站上MA4即可，按连续站上天数从少到多。不含科创板、创业板。
+              现价站上MA5即可，按连续站上天数从少到多。不含科创板、创业板。
             </div>
             {selected?.maCrosses.length ? (
               <ol className="mt-2 max-h-72 space-y-2 overflow-auto scroll-thin">
@@ -296,7 +296,7 @@ export default function SectorTrendView() {
                 ))}
               </ol>
             ) : (
-              <EmptyHint text="这段没有现价站上MA4的个股" />
+              <EmptyHint text="这段没有现价站上MA5的个股" />
             )}
           </div>
         </section>
@@ -313,7 +313,7 @@ function BoardPicker({
   boards,
   code,
   liveCodes,
-  offMa4Codes,
+  offMa5Codes,
   industryLiveReady,
   conceptLiveReady,
   conceptCatalogReady,
@@ -322,7 +322,7 @@ function BoardPicker({
   boards: SectorItem[];
   code: string;
   liveCodes: Set<string>;
-  offMa4Codes: Set<string>;
+  offMa5Codes: Set<string>;
   industryLiveReady: boolean;
   conceptLiveReady: boolean;
   conceptCatalogReady: boolean;
@@ -383,7 +383,7 @@ function BoardPicker({
         onClick={() => setOpen((value) => !value)}
       >
         <span className={liveCodes.has(code) ? "text-up" : "text-ink"}>
-          {liveOffMa4Label(current?.name ?? "选择板块", liveCodes.has(code), offMa4Codes.has(code))}
+          {liveOffMa5Label(current?.name ?? "选择板块", liveCodes.has(code), offMa5Codes.has(code))}
         </span>
         <span aria-hidden="true">▾</span>
       </button>
@@ -425,7 +425,7 @@ function BoardPicker({
                       if (item.code !== code) onPick(item.code);
                     }}
                   >
-                    {liveOffMa4Label(item.name, live, offMa4Codes.has(item.code))}
+                    {liveOffMa5Label(item.name, live, offMa5Codes.has(item.code))}
                   </button>
                 );
               })}

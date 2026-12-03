@@ -30,9 +30,9 @@ export function macdSeries(closes: number[]): Array<MacdPoint | null> {
 
 export type MaLinePoint = {
   time: string;
-  ma4: number | null;
-  ma7: number | null;
-  ma20: number | null;
+  ma5: number | null;
+  ma10: number | null;
+  ma60: number | null;
 };
 
 export type RibbonSignal = {
@@ -43,28 +43,28 @@ export type RibbonSignal = {
 };
 
 /**
- * K 线叠加 4 / 7 / 20 日收盘均线。
- * 周、月线：收盘站上 20 日且 4 日上穿 7 日才买，跌破 20 日或 4 日下穿 7 日卖。
+ * K 线叠加 5 / 10 / 60 日收盘均线，和看图的三条线是同一套。
+ * 周、月线：收盘站上 60 日且 5 日上穿 10 日才买，跌破 60 日或 5 日下穿 10 日卖。
  * 日线不在这里标买卖。
  */
 export function buildMaLines(bars: KBar[]): { points: MaLinePoint[]; signals: RibbonSignal[] } {
   const closes = bars.map((bar) => bar.close);
   const points: MaLinePoint[] = bars.map((bar, i) => ({
     time: bar.time,
-    ma4: maAt(closes, 4, i),
-    ma7: maAt(closes, 7, i),
-    ma20: maAt(closes, 20, i),
+    ma5: maAt(closes, 5, i),
+    ma10: maAt(closes, 10, i),
+    ma60: maAt(closes, 60, i),
   }));
   const signals: RibbonSignal[] = [];
   let holding = false;
   for (let i = 1; i < bars.length; i += 1) {
     const cur = points[i];
     const prev = points[i - 1];
-    if (cur.ma4 == null || cur.ma7 == null || cur.ma20 == null || prev.ma4 == null || prev.ma7 == null) continue;
-    const crossUp = prev.ma4 <= prev.ma7 && cur.ma4 > cur.ma7;
-    const crossDown = prev.ma4 >= prev.ma7 && cur.ma4 < cur.ma7;
-    const buy = crossUp && closes[i] > cur.ma20;
-    const sell = crossDown || closes[i] < cur.ma20;
+    if (cur.ma5 == null || cur.ma10 == null || cur.ma60 == null || prev.ma5 == null || prev.ma10 == null) continue;
+    const crossUp = prev.ma5 <= prev.ma10 && cur.ma5 > cur.ma10;
+    const crossDown = prev.ma5 >= prev.ma10 && cur.ma5 < cur.ma10;
+    const buy = crossUp && closes[i] > cur.ma60;
+    const sell = crossDown || closes[i] < cur.ma60;
     if (holding && sell) {
       signals.push({ time: bars[i].time, side: "sell", close: closes[i], gain: null });
       holding = false;

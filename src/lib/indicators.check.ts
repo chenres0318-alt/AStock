@@ -73,8 +73,8 @@ assert(!belowMa([10, 10, 10, 10, 10], 4, 4), "相等不算跌破");
 assert(belowMa([10, 10, 10, 10, 9.99], 4, 4), "低一分钱算跌破");
 
 // maRising：拐头向上
-assert(maRising(rising(10), 4, 9), "上涨序列 MA4 应向上");
-assert(!maRising(falling(10), 4, 9), "下跌序列 MA4 不应向上");
+assert(maRising(rising(10), 5, 9), "上涨序列 MA5 应向上");
+assert(!maRising(falling(10), 5, 9), "下跌序列 MA5 不应向上");
 assert(!maRising([1, 2, 3, 4], 4, 2), "均线未成型不算向上");
 
 // macdSeries：常数序列 DIF/DEA/柱都归零；40 根才够 EMA26 与 DEA9 都成型
@@ -88,21 +88,31 @@ assert(macdUp[59] != null, "MACD 后段应有值");
 assert((macdUp[59]?.dif ?? 0) > 0, "持续上涨 DIF 应为正");
 
 // buildMaLines：点数与 K 线一致，均线预热期为 null，买卖交替
-// 先横盘再单边拉升：MA4 上穿 MA7 且收盘在 MA20 上方，才会记买入
-const upCloses = [...Array.from({ length: 40 }, () => 20), ...rising(30, 20.5, 0.5)];
+// 先横盘、再回踩、再拉起：MA5 上穿 MA10 且收盘在 MA60 上方，才会记买入
+const upCloses = [
+  ...Array.from({ length: 70 }, () => 20),
+  ...falling(6, 19.75, 0.25),
+  ...rising(12, 18.75, 0.5),
+  ...falling(10, 24.75, 0.6),
+];
 const upBars = barsFromCloses(upCloses);
 const ribbon = buildMaLines(upBars);
 eq(ribbon.points.length, upBars.length, "均线点数应与 K 线一致");
-eq(ribbon.points[2].ma4, null, "第 3 根还没有 MA4");
-assert(ribbon.points[3].ma4 != null, "第 4 根开始有 MA4");
-eq(ribbon.points[18].ma20, null, "第 19 根还没有 MA20");
-assert(ribbon.points[19].ma20 != null, "第 20 根开始有 MA20");
-assert(ribbon.signals.length > 0, "横盘后拉升应出现买入信号");
+eq(ribbon.points[3].ma5, null, "第 4 根还没有 MA5");
+assert(ribbon.points[4].ma5 != null, "第 5 根开始有 MA5");
+eq(ribbon.points[8].ma10, null, "第 9 根还没有 MA10");
+assert(ribbon.points[9].ma10 != null, "第 10 根开始有 MA10");
+eq(ribbon.points[58].ma60, null, "第 59 根还没有 MA60");
+assert(ribbon.points[59].ma60 != null, "第 60 根开始有 MA60");
+assert(ribbon.signals.length > 0, "回踩后拉起应出现买入信号");
 assert(ribbon.signals[0].side === "buy", "第一个信号应是买入");
+assert(ribbon.signals.some((s) => s.side === "sell"), "涨完回落应出现卖出信号");
 for (let i = 1; i < ribbon.signals.length; i += 1) {
   assert(ribbon.signals[i].side !== ribbon.signals[i - 1].side, "买卖信号应交替");
 }
-const downRibbon = buildMaLines(barsFromCloses([...Array.from({ length: 40 }, () => 20), ...falling(30, 19.5, 0.5)]));
+const downRibbon = buildMaLines(
+  barsFromCloses([...Array.from({ length: 70 }, () => 20), ...falling(30, 19.5, 0.3)]),
+);
 assert(!downRibbon.signals.some((s) => s.side === "buy"), "单边下跌不应有买入信号");
 eq(downRibbon.signals.length, 0, "空仓时的跌破不单独记信号");
 

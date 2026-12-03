@@ -33,8 +33,9 @@ export type ChartMode = "trend" | "day" | "week" | "month";
 
 const UP = "#ff5c5c";
 const DOWN = "#1ecb93";
-const MA7_COLOR = "#2ad4c8";
-const MA20_COLOR = "#e4b454";
+const MA10_COLOR = "#2ad4c8";
+const MA60_COLOR = "#e4b454";
+const DEA_COLOR = "#e4b454";
 const DIFF_COLOR = "#f4f7fb";
 
 type ExtremeTag = {
@@ -213,8 +214,8 @@ export default function ChartView({
   const macdPointsRef = useRef<Array<MacdfsBar | null>>([]);
   const kdjPointsRef = useRef<Array<KdjBar | null>>([]);
   const lineRef = useRef<ISeriesApi<"Line"> | null>(null);
-  const ma4Ref = useRef<ISeriesApi<"Line"> | null>(null);
-  const ma7Ref = useRef<ISeriesApi<"Line"> | null>(null);
+  const ma5Ref = useRef<ISeriesApi<"Line"> | null>(null);
+  const ma10Ref = useRef<ISeriesApi<"Line"> | null>(null);
   const avgRef = useRef<ISeriesApi<"Line"> | null>(null);
   const preCloseLineRef = useRef<IPriceLine | null>(null);
   const viewRef = useRef({ mode, barCount: bars.length });
@@ -391,7 +392,7 @@ export default function ChartView({
       lastValueVisible: true,
       crosshairMarkerVisible: false,
     });
-    const ma4 = chart.addLineSeries({
+    const ma5 = chart.addLineSeries({
       color: UP,
       lineWidth: 2,
       priceLineVisible: false,
@@ -399,16 +400,16 @@ export default function ChartView({
       crosshairMarkerVisible: false,
       autoscaleInfoProvider,
     });
-    const ma7 = chart.addLineSeries({
-      color: MA7_COLOR,
+    const ma10 = chart.addLineSeries({
+      color: MA10_COLOR,
       lineWidth: 1,
       priceLineVisible: false,
       lastValueVisible: true,
       crosshairMarkerVisible: false,
       autoscaleInfoProvider,
     });
-    ma4Ref.current = ma4;
-    ma7Ref.current = ma7;
+    ma5Ref.current = ma5;
+    ma10Ref.current = ma10;
     const vol = chart.addHistogramSeries({
       priceFormat: { type: "volume" },
       priceScaleId: "",
@@ -424,7 +425,7 @@ export default function ChartView({
       crosshairMarkerVisible: false,
     });
     const dea = chart.addLineSeries({
-      color: MA20_COLOR,
+      color: DEA_COLOR,
       lineWidth: 1,
       priceScaleId: "",
       priceLineVisible: false,
@@ -475,11 +476,11 @@ export default function ChartView({
     const dif = difRef.current;
     const dea = deaRef.current;
     const line = lineRef.current;
-    const ma4 = ma4Ref.current;
-    const ma7 = ma7Ref.current;
+    const ma5 = ma5Ref.current;
+    const ma10 = ma10Ref.current;
     const avg = avgRef.current;
     const chart = chartRef.current;
-    if (!candle || !vol || !dif || !dea || !line || !ma4 || !ma7 || !avg || !chart) return;
+    if (!candle || !vol || !dif || !dea || !line || !ma5 || !ma10 || !avg || !chart) return;
 
     if (preCloseLineRef.current) {
       line.removePriceLine(preCloseLineRef.current);
@@ -496,8 +497,8 @@ export default function ChartView({
     candle.applyOptions({ priceFormat });
     line.applyOptions({ priceFormat });
     avg.applyOptions({ priceFormat });
-    ma4.applyOptions({ priceFormat });
-    ma7.applyOptions({ priceFormat });
+    ma5.applyOptions({ priceFormat });
+    ma10.applyOptions({ priceFormat });
     chart.priceScale("right").applyOptions({
       scaleMargins: { top: 0.06, bottom: mode === "trend" ? 0.32 : mode === "day" ? 0.28 : 0.22 },
     });
@@ -505,7 +506,7 @@ export default function ChartView({
       scaleMargins: { top: mode === "trend" ? 0.72 : 0.82, bottom: 0 },
     });
     line.applyOptions({
-      color: MA20_COLOR,
+      color: MA60_COLOR,
       lineWidth: 2,
       lastValueVisible: true,
     });
@@ -514,8 +515,8 @@ export default function ChartView({
       const points = trend.points.filter((item) => item.timestamp > 0 && item.time <= "15:00");
       candle.setData([]);
       candle.setMarkers([]);
-      ma4.setData([]);
-      ma7.setData([]);
+      ma5.setData([]);
+      ma10.setData([]);
       line.setData(
         points.map((item) => ({
           time: item.timestamp as UTCTimestamp,
@@ -644,12 +645,12 @@ export default function ChartView({
     dif.setData([]);
     dea.setData([]);
     trendMarksRef.current = [];
-    line.setData(maLine(bars, 20));
+    line.setData(maLine(bars, 60));
     line.setMarkers([]);
     schedulePlace(() => placeRef.current());
     avg.setData([]);
-    ma4.setData(maLine(bars, 4));
-    ma7.setData(maLine(bars, 7));
+    ma5.setData(maLine(bars, 5));
+    ma10.setData(maLine(bars, 10));
     const dayMarks =
       mode === "day"
         ? dailyExtremes(bars).map((mark) => ({
@@ -819,8 +820,8 @@ export default function ChartView({
             : mode === "trend"
               ? "黄线现价 · 蓝线均价 · MACDFS · 个股1.5%反弹锁底、1.5%回落锁顶，ETF各1%；先顶可卖、先底可买；买回须更低、卖出须更高；开盘急拉不做T；只有底时14:52补顶高于买价则出掉，否则加仓；有顶T卖到14:55还没接回则补底"
               : mode === "day"
-                ? "红MA4 · 青MA7 · 黄MA20 · 近5日收盘斜率仍向上但变弱为顶，仍向下但变弱为底 · 收盘低于下降的20日线超过8%不算底"
-                : `红MA4 · 青MA7 · 黄MA20 · 4上穿7且站上20买 · 4下穿7或跌破20卖 · 买 ${ribbonCounts.buy} 卖 ${ribbonCounts.sell}`}
+                ? "红MA5 · 青MA10 · 黄MA60 · 近5日收盘斜率仍向上但变弱为顶，仍向下但变弱为底 · 收盘低于下降的20日线超过8%不算底"
+                : `红MA5 · 青MA10 · 黄MA60 · 5上穿10且站上60买 · 5下穿10或跌破60卖 · 买 ${ribbonCounts.buy} 卖 ${ribbonCounts.sell}`}
         </div>
       </div>
       <div className="relative min-h-0 flex-1">

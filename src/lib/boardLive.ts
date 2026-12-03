@@ -30,12 +30,12 @@ export function ingestLiveScan(
   return [...next];
 }
 
-export type TrendScan = { codes: string[]; offMa4: string[] };
+export type TrendScan = { codes: string[]; offMa5: string[] };
 
 export function mergeTrendScan(base: TrendScan, extra: TrendScan): TrendScan {
   return {
     codes: mergeLiveCodes(base.codes, extra.codes),
-    offMa4: mergeLiveCodes(base.offMa4, extra.offMa4),
+    offMa5: mergeLiveCodes(base.offMa5, extra.offMa5),
   };
 }
 

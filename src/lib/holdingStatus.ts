@@ -2,7 +2,7 @@ import { forcedBoardForStock } from "./boardExtras";
 import { listAllIndustryBoards } from "./boards";
 import { cached } from "./cache";
 import { bareCode, isEtf, toTencentCode } from "./codes";
-import { adviseHolding, closeHigherThanPrev, closeLowerThanPrev, closeStandsOnMa4, consecutiveMa4Days, sectorHasOpenRedBox } from "./holdingAdvice";
+import { adviseHolding, closeHigherThanPrev, closeLowerThanPrev, closeStandsOnMa5, consecutiveMa5Days, sectorHasOpenRedBox } from "./holdingAdvice";
 import { getKline } from "./market";
 import { mapPool } from "./pool";
 import { getSectorTrend, listBoardsInTrend, type SectorTrendReport } from "./sectorTrendData";
@@ -88,10 +88,10 @@ export async function evaluateHoldings(items: HoldingItem[]): Promise<HoldingSta
     } catch {
       bars = [];
     }
-    const stockOnMa4 = closeStandsOnMa4(bars);
-    const standDays = consecutiveMa4Days(bars);
+    const stockOnMa5 = closeStandsOnMa5(bars);
+    const standDays = consecutiveMa5Days(bars);
     const report = item.sectorCode ? reports.get(item.sectorCode) ?? null : null;
-    const sectorOnMa4 = report?.onMa4 ?? false;
+    const sectorOnMa5 = report?.onMa5 ?? false;
     const sectorInRedBox = report
       ? sectorHasOpenRedBox(report)
       : Boolean(item.sectorCode && industryRed.has(item.sectorCode));
@@ -99,8 +99,8 @@ export async function evaluateHoldings(items: HoldingItem[]): Promise<HoldingSta
       fetchTonghuashunStockConcepts(item.code),
     ).catch(() => [] as Array<{ code: string; name: string }>);
     const advice = adviseHolding({
-      stockOnMa4,
-      sectorOnMa4,
+      stockOnMa5,
+      sectorOnMa5,
       sectorInRedBox,
       hasSector: Boolean(item.sectorCode),
       sectorResolved: item.sectorCode ? report != null : false,
@@ -112,7 +112,7 @@ export async function evaluateHoldings(items: HoldingItem[]): Promise<HoldingSta
     });
     return {
       code: item.code,
-      standDays: stockOnMa4 ? standDays : 0,
+      standDays: stockOnMa5 ? standDays : 0,
       sector: report?.board.name ?? item.sector,
       sectorCode: item.sectorCode,
       ...advice,

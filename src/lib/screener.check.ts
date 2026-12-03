@@ -1,27 +1,21 @@
 /**
  * 选股与板块均线规则的自检。
- * 只覆盖生产代码在用的函数：选股池过滤、日/周/月拼接、多头排列天数、
- * 命中聚合（collectRibbonHits）、红框天数、并发池。
- * 已下线的旧规则（红框双框命中、行业名匹配、条件持续天数）不再保留测试。
+ * 只覆盖生产代码在用的函数：选股池过滤、日/周/月拼接、
+ * MA5 上叉 MA10 的判定与命中聚合（collectMa5CrossHits）、红框天数、并发池。
+ * 已下线的旧规则（4/7 排列选股、10/60 金叉、板块 screen 补周月）不再保留测试。
  */
 import {
-  collectRibbonHits,
-  consecutiveMa4AboveMa7,
-  consecutiveMaRibbonStackDays,
-  consecutiveOnMa4,
-  consecutiveOnMa4AndMa7AndMa10,
-  consecutiveWeekMaStacked,
+  boardPassesMa5,
+  closeAboveMa5,
+  collectMa5CrossHits,
+  consecutiveMa5AboveMa10,
   dailyToMonthly,
   dailyToWeekly,
-  decorateMa4Crosses,
   isScreenerShare,
-  ma4CrossedUpMa7,
-  maRibbonOk,
+  ma10Trend,
   trendBoxDays,
-  weekMaStacked,
-  weeksOffMa4Before,
-  type SectorMa4Cross,
 } from "./screenerLogic.ts";
+import { consecutiveMa5Days } from "./holdingAdvice.ts";
 import { raceDeadline, runDynamicPool } from "./pool.ts";
 import { shanghaiTradeDate, withLiveClose } from "./thsRealtime.ts";
 import type { KBar } from "./types.ts";
@@ -99,52 +93,178 @@ assert(isScreenerShare("sz000001", "平安银行"), "深市主板 000001 进池"
   assert(dailyToMonthly(acrossMonths).length >= 2, "跨月后出现 2 根月 K");
 }
 
-// 日线均线多头排列与持续天数（精确到根）
+// MA5 上叉 MA10：一路上涨时 MA5 一直在 MA10 上方，跌破当天归零
 {
-  const closes = rising(30);
-  assert(maRibbonOk(closes, closes.length - 1), "单边上涨最后一根满足站上 MA4 且三线向上且多头排列");
-  eq(consecutiveMaRibbonStackDays(closes), 30 - 10, "多头排列可数的根数 = 总根数 - 10");
-  eq(consecutiveOnMa4(closes), 30 - 3, "站上 MA4 可数的根数 = 总根数 - 3");
-  eq(consecutiveOnMa4AndMa7AndMa10(closes), 30 - 9, "同时站上三根均线可数的根数 = 总根数 - 9");
-  eq(consecutiveMaRibbonStackDays(Array.from({ length: 30 }, () => 12)), 0, "横盘不算多头排列");
-  eq(consecutiveMaRibbonStackDays(falling(30)), 0, "下跌不算多头排列");
+  const up = rising(30);
+  eq(consecutiveMa5AboveMa10(up), 30 - 9, "一路上涨时 MA5 在 MA10 上方的根数 = 总根数 - 9");
+  eq(consecutiveMa5AboveMa10(falling(30)), 0, "下跌不算 MA5 在 MA10 上方");
+  eq(consecutiveMa5AboveMa10(up.slice(0, 8)), 0, "不到 10 根算不出 MA10");
 }
 
-// MA4 上叉 MA7：横盘后拉升，上叉发生在第一根拉升日
+// 选股夹具：多头回踩与空头反抽各造一段，确认上叉天数、形态、站上 MA5 都对得上
+const bullBase = Array.from({ length: 120 }, (_, i) => Number((50 + i * 0.2).toFixed(4)));
+const bullDip = Array.from({ length: 4 }, (_, i) => Number((73.8 - 0.3 * (i + 1)).toFixed(4)));
+const bullUp1 = Number((bullDip[3] + 2.4).toFixed(4));
+const bullUp2 = Number((bullUp1 + 1.44).toFixed(4));
+const bullUp3 = Number((bullUp2 + 1.44).toFixed(4));
+const bearBase = Array.from({ length: 120 }, (_, i) => Number((100 - i * 0.3).toFixed(4)));
+const bearUp = (len: number) =>
+  Array.from({ length: len }, (_, i) => Number((bearBase[119] + 1.0 * (i + 1)).toFixed(4)));
+
+// 多头：慢涨后回调 4 天，反弹第 1 天 MA5 刚好上叉 MA10，第 2、3 天持续在上方
+const bullDay1 = [...bullBase, ...bullDip, bullUp1];
+const bullDay2 = [...bullDay1, bullUp2];
+const bullDay3 = [...bullDay2, bullUp3];
+// 空头：单边下跌后反抽，第 3 根阳线 MA5 上叉 MA10
+const bearDay1 = [...bearBase, ...bearUp(3)];
+const bearDay2 = [...bearDay1, ...bearUp(4).slice(3)];
+const bearDay3 = [...bearDay2, ...bearUp(5).slice(4)];
 {
-  const closes = [...Array.from({ length: 10 }, () => 20), 21, 22];
-  assert(ma4CrossedUpMa7(closes, 10), "横盘后第一根拉升日 MA4 上叉 MA7");
-  assert(!ma4CrossedUpMa7(closes), "上叉之后的日子不再算刚上叉");
-  eq(consecutiveMa4AboveMa7(closes), 2, "MA4 在 MA7 上方持续 2 天");
-  assert(!ma4CrossedUpMa7(rising(20)), "一路上涨不是刚上叉");
+  eq(consecutiveMa5AboveMa10(bullDay1), 1, "多头夹具：反弹首日 MA5 上叉 MA10 算第 1 天");
+  eq(consecutiveMa5AboveMa10(bullDay2), 2, "多头夹具：反弹次日算第 2 天");
+  eq(consecutiveMa5AboveMa10(bullDay3), 3, "多头夹具：反弹第 3 天算第 3 天");
+  eq(ma10Trend(bullDay1), "bull", "多头夹具：MA10 在 MA60 上方");
+  eq(closeAboveMa5(bullDay1), true, "多头夹具：收盘站上 MA5");
+  eq(consecutiveMa5AboveMa10(bearDay1), 1, "空头夹具：反抽首日 MA5 上叉 MA10 算第 1 天");
+  eq(consecutiveMa5AboveMa10(bearDay2), 2, "空头夹具：反抽次日算第 2 天");
+  eq(ma10Trend(bearDay1), "bear", "空头夹具：MA10 在 MA60 下方");
+  eq(closeAboveMa5(bearDay1), true, "空头夹具：收盘站上 MA5");
+  eq(ma10Trend(bullDay1.slice(0, 55)), null, "不到 60 根日线判不出形态");
+  eq(closeAboveMa5(bullDay1, bullDay1[bullDay1.length - 1] * 0.9), false, "现价掉到 MA5 下方不算站上");
 }
 
-// 周 K 多头排列与空缺周
+// 选股命中：MA5 上叉 MA10 不超过 2 天，且当日收盘站上 MA5，多空两种形态都收
 {
-  const sixty = barsFromCloses(rising(60, 10, 0.1));
-  assert(weekMaStacked(sixty), "持续上涨的周 K 呈 MA4>MA7>MA10");
-  eq(consecutiveWeekMaStacked(sixty), 12 - 9, "60 个交易日 = 12 周，可数周数 = 12 - 9");
-  eq(weeksOffMa4Before(dailyToWeekly(sixty).map((item) => item.close)), 0, "一路上涨没有跌破周 MA4 的空缺");
-  assert(!weekMaStacked(barsFromCloses(falling(60))), "下跌周 K 不成多头排列");
-}
-
-// 选股命中：只留主板、周 K 多头排列、日 K 多头排列，按周数再按天数排序
-{
-  const longUp = barsFromCloses(rising(120, 10, 0.1));
-  const hits = collectRibbonHits([
-    { code: "sh600100", name: "样本甲", bars: longUp, price: longUp.at(-1)?.close ?? null, sector: "半导体", sectorCode: "881121" },
-    { code: "sh600101", name: "样本乙", bars: barsFromCloses(falling(120, 30, 0.1)), sector: "半导体", sectorCode: "881121" },
-    { code: "sh600102", name: "ST样本", bars: longUp, sector: "半导体", sectorCode: "881121" },
-    { code: "sh688103", name: "科创样本", bars: longUp, sector: "半导体", sectorCode: "881121" },
-    { code: "sh600100", name: "样本甲", bars: longUp, sector: "存储", sectorCode: "885001" },
+  const bullBelowMa5 = bullDay1[bullDay1.length - 1] * 0.9;
+  const hits = collectMa5CrossHits([
+    { code: "sh600100", name: "多头首日", bars: barsFromCloses(bullDay1), pct: 1.5, sector: "半导体", sectorCode: "881121" },
+    { code: "sz000100", name: "多头次日", bars: barsFromCloses(bullDay2), pct: 9.9, sector: "半导体", sectorCode: "881121" },
+    { code: "sh600101", name: "多头第三天", bars: barsFromCloses(bullDay3), sector: "半导体", sectorCode: "881121" },
+    { code: "sh600102", name: "空头首日", bars: barsFromCloses(bearDay1), pct: 2.0, sector: "银行", sectorCode: "881155" },
+    { code: "sh600103", name: "空头次日", bars: barsFromCloses(bearDay2), pct: 2.0, sector: "银行", sectorCode: "881155" },
+    { code: "sh600104", name: "空头第三天", bars: barsFromCloses(bearDay3), sector: "银行", sectorCode: "881155" },
+    {
+      code: "sh600105",
+      name: "上叉了但没站上MA5",
+      bars: barsFromCloses(bullDay1),
+      price: bullBelowMa5,
+      sector: "半导体",
+      sectorCode: "881121",
+    },
+    { code: "sh600106", name: "历史不足60根", bars: barsFromCloses(bullDay1.slice(0, 55)), sector: "半导体", sectorCode: "881121" },
+    { code: "sh688103", name: "科创首日", bars: barsFromCloses(bullDay1), sector: "半导体", sectorCode: "881121" },
+    { code: "sz300104", name: "创业首日", bars: barsFromCloses(bullDay1), sector: "半导体", sectorCode: "881121" },
+    { code: "sh600107", name: "ST首日", bars: barsFromCloses(bullDay1), sector: "半导体", sectorCode: "881121" },
+    { code: "sh515180", name: "红利ETF", bars: barsFromCloses(bullDay1), pct: 3.2, kind: "etf" },
+    { code: "sh511880", name: "银华日利ETF", bars: barsFromCloses(Array.from({ length: 120 }, () => 100)), kind: "etf" },
   ]);
-  eq(hits.length, 1, "同一只股票只留一条命中，不合条件的都不进");
-  const hit = hits[0];
-  eq(hit.code, "sh600100", "留下的是主板上涨样本");
-  eq(hit.weekDays, 24 - 9, "命中周数按周 K 多头排列计");
-  eq(hit.dayDays, 120 - 10, "命中天数按日 K 多头排列计");
-  eq(hit.boards.length, 2, "同一只股票的两个板块合并到一条");
-  eq(hit.sectorCode, "881121", "行业板块排在概念前面作为主板块");
+  eq(
+    hits.length,
+    5,
+    "上叉超 2 天、没站上 MA5、历史不足 60 根、科创创业 ST、横盘货基都不进，只留三只多头加两只空头",
+  );
+  eq(
+    hits.map((hit) => hit.code).join(","),
+    "sh515180,sh600100,sh600102,sz000100,sh600103",
+    "先按上叉天数、同一天多头在前、再按涨跌幅排",
+  );
+  eq(hits[0].trend, "bull", "ETF 命中的是空头形态外的多头回踩");
+  eq(hits[0].kind, "etf", "ETF 标成 etf");
+  eq(hits[0].sector, "ETF", "ETF 板块固定显示 ETF");
+  eq(hits[0].boards.length, 1, "ETF 只挂一个 ETF 标签，不参与行业归类");
+  eq(hits[1].trend, "bull", "多头首日标为多头回踩");
+  eq(hits[1].crossDays, 1, "多头首日标为上叉第 1 天");
+  eq(hits[1].crossAt, barsFromCloses(bullDay1).at(-1)?.time, "上叉日期取上叉那根 K 线");
+  eq(hits[1].sectorCode, "881121", "股票保留行业板块");
+  eq(hits[2].trend, "bear", "空头首日标为空头反抽");
+  eq(hits[2].crossDays, 1, "空头首日也是上叉第 1 天");
+  eq(hits[3].crossDays, 2, "多头次日标为上叉第 2 天");
+  eq(hits[3].crossAt, barsFromCloses(bullDay2).at(-2)?.time, "次日上叉的日期取倒数第二根");
+  eq(hits[4].trend, "bear", "空头次日排在上叉第 2 天里多头之后");
+  assert((hits[1].ma5 ?? 0) > 0, "命中带上当日 MA5 值");
+  eq(collectMa5CrossHits([{ code: "sh600101", name: "放宽关卡", bars: barsFromCloses(bullDay3) }], 3).length, 1, "放宽到 3 天后第 3 天也能进");
+}
+
+// 压缩序列（只有收盘价 + 尾部日期）要和完整 bars 算出同样的结果，扫描时才不用常驻 KBar
+{
+  const bars = barsFromCloses(bullDay2);
+  const full = collectMa5CrossHits([{ code: "sh600300", name: "完整", bars }]);
+  const lean = collectMa5CrossHits([
+    {
+      code: "sh600300",
+      name: "完整",
+      closes: bars.map((bar) => bar.close),
+      times: bars.slice(-3).map((bar) => bar.time),
+    },
+  ]);
+  eq(lean.length, full.length, "压缩序列命中数量一致");
+  eq(lean[0]?.crossDays, 2, "压缩序列上叉天数一致");
+  eq(lean[0]?.crossAt, full[0]?.crossAt, "压缩序列回推的上叉日期一致");
+  eq(lean[0]?.ma5, full[0]?.ma5, "压缩序列算出的 MA5 一致");
+}
+
+// 板块均线：站上 MA5，或 MA5 在 MA10 上方，满足一条就算过关
+{
+  eq(boardPassesMa5(barsFromCloses(rising(30))), true, "一路上涨的板块站上 MA5");
+  const pullback = [...rising(30), 12.4];
+  eq(boardPassesMa5(barsFromCloses(pullback)), true, "收盘掉到 MA5 下方，但 MA5 仍在 MA10 上方也算过关");
+  eq(boardPassesMa5(barsFromCloses(falling(30))), false, "单边下跌的板块两条都不满足");
+  eq(boardPassesMa5(barsFromCloses(rising(4))), false, "不足 5 根判不出来");
+}
+
+// 附加条件：所属板块任意一个过关就留；板块全取不到时不冤枉标的；ETF 不套这条
+{
+  const base = barsFromCloses(bullDay1);
+  const verdicts = new Map<string, boolean | null>([
+    ["881121", false],
+    ["885001", true],
+    ["885002", null],
+  ]);
+  const state = (code: string) => verdicts.get(code) ?? null;
+  const hits = collectMa5CrossHits(
+    [
+      {
+        code: "sh600200",
+        name: "板块全不过",
+        bars: base,
+        boards: [{ code: "881121", name: "半导体" }],
+      },
+      {
+        code: "sh600201",
+        name: "有一个过关",
+        bars: base,
+        boards: [
+          { code: "881121", name: "半导体" },
+          { code: "885001", name: "概念A" },
+        ],
+      },
+      {
+        code: "sh600202",
+        name: "板块取不到",
+        bars: base,
+        boards: [{ code: "885002", name: "概念B" }],
+      },
+      { code: "sh515180", name: "红利ETF", bars: base, kind: "etf" as const },
+    ],
+    2,
+    state,
+  );
+  eq(
+    hits.map((hit) => hit.code).sort().join(","),
+    "sh515180,sh600201,sh600202",
+    "板块全不过的剔掉，含过关板块的留下，板块取不到的放行，ETF 不套板块条件",
+  );
+  const passed = hits.find((hit) => hit.code === "sh600201");
+  eq(
+    (passed?.boards ?? []).filter((board) => board.ma5).map((board) => board.code).join(","),
+    "885001",
+    "过关的板块打上 ma5 标记",
+  );
+  eq(
+    collectMa5CrossHits([{ code: "sh600200", name: "不传板块判定", bars: base, boards: [{ code: "881121", name: "半导体" }] }]).length,
+    1,
+    "不传板块判定时保持老行为，只按个股规则选",
+  );
 }
 
 // 红框天数：有 K 线按交易日计，没有就按自然日兜底
@@ -153,23 +273,6 @@ assert(isScreenerShare("sz000001", "平安银行"), "深市主板 000001 进池"
   eq(trendBoxDays(bars[0].time, bars[4].time, bars), 5, "有 K 线时红框按交易日记");
   eq(trendBoxDays("2026-11-02", "2026-11-06"), 5, "没有 K 线时按自然日兜底");
   eq(trendBoxDays("2026-11-02", "2026-11-02"), 1, "同一天至少算 1 天");
-}
-
-// 给命中补周/月/上叉信息
-{
-  const bars = barsFromCloses(rising(120, 10, 0.1));
-  const crosses: SectorMa4Cross[] = [{ code: "sh600100", name: "样本甲", days: 1, time: bars[60].time }];
-  const decorated = decorateMa4Crosses(crosses, [{ code: "sh600100", bars, price: bars.at(-1)?.close ?? null }]);
-  const row = decorated[0];
-  assert(row.weekOnMa4 === true, "补出周 K 站上 MA4");
-  eq(row.weekDays, 24 - 3, "补出周 K 连续站上 MA4 的周数");
-  assert(row.ma4OnMa7 === true, "补出日线 MA4 在 MA7 上方");
-  eq(row.monthOnMa4, true, "补出月 K 站上 MA4");
-  eq(row.holdDays, 120 - 9, "补出同时站上三根均线的天数");
-  assert((row.crossDays ?? 0) > 0, "补出 MA4 在 MA7 上方的天数");
-  const missing = decorateMa4Crosses(crosses, []);
-  eq(missing[0].weekDays, 0, "没有 K 线时周数归零");
-  eq(missing[0].ma4CrossUpMa7, false, "没有 K 线时上叉为否");
 }
 
 // 并发池：到期不阻塞、动态队列边到边处理
@@ -220,7 +323,7 @@ assert(isScreenerShare("sz000001", "平安银行"), "深市主板 000001 进池"
   assert(seen[0] === 1, "先入队的先开工");
 }
 
-// 现价接到日 K：开盘前不新增交易日，站上 MA4 的天数不重复计
+// 现价接到日 K：开盘前不新增交易日，站上 MA5 的天数不重复计
 {
   const firstStandBars = [
     { time: "2026-11-05", open: 10, high: 10.1, low: 9.9, close: 10, volume: 1000 },
@@ -229,13 +332,13 @@ assert(isScreenerShare("sz000001", "平安银行"), "深市主板 000001 进池"
     { time: "2026-11-10", open: 10, high: 10.1, low: 8.9, close: 9, volume: 1000 },
     { time: "2026-11-11", open: 9.8, high: 12.1, low: 9.7, close: 12, volume: 1000 },
   ];
-  eq(consecutiveOnMa4(firstStandBars.map((item) => item.close)), 1, "周四是站上 MA4 的第一天");
+  eq(consecutiveMa5Days(firstStandBars), 1, "周四是站上 MA5 的第一天");
   const overnight = withLiveClose(firstStandBars, 12, shanghaiTradeDate(new Date("2026-11-13T01:14:00+08:00")));
   eq(overnight.at(-1)?.time, "2026-11-12", "开盘前现价补到最近一个交易日，不新增周五那根");
-  eq(consecutiveOnMa4(overnight.map((item) => item.close), 12), 2, "开盘前现价不额外多算一天");
+  eq(consecutiveMa5Days(overnight), 2, "开盘前现价不额外多算一天");
   const afterOpen = withLiveClose(firstStandBars, 12.2, shanghaiTradeDate(new Date("2026-11-13T09:30:00+08:00")));
   eq(afterOpen.at(-1)?.time, "2026-11-13", "9:15 之后现价成为新的日 K");
-  eq(consecutiveOnMa4(afterOpen.map((item) => item.close), 12.2), 2, "开盘后也只多一根，天数仍是 2");
+  eq(consecutiveMa5Days(afterOpen), 2, "开盘后也只多一根，天数仍是 2");
 }
 
 console.log("screener.check ok");

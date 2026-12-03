@@ -75,12 +75,16 @@ function bars(closes: number[]): KBar[] {
   }));
 }
 
-assert(!weeklyStacked(bars(Array.from({ length: 9 }, (_, i) => 10 + i))), "fewer than 10 weekly bars cannot stack MA10");
-assert(weeklyStacked(bars(Array.from({ length: 10 }, (_, i) => 10 + i))), "ten rising weekly closes stack MA4>MA7>MA10");
-assert(!weeklyStacked(bars(Array.from({ length: 10 }, () => 12))), "a flat weekly tape is not MA4>MA7>MA10");
+assert(!weeklyStacked(bars(Array.from({ length: 59 }, (_, i) => 10 + i))), "fewer than 60 weekly bars cannot stack MA60");
+assert(weeklyStacked(bars(Array.from({ length: 60 }, (_, i) => 10 + i))), "sixty rising weekly closes stack MA5>MA10>MA60");
+assert(!weeklyStacked(bars(Array.from({ length: 60 }, () => 12))), "a flat weekly tape is not MA5>MA10>MA60");
 assert(
-  !weeklyStacked(bars(Array.from({ length: 10 }, (_, i) => 19 - i))),
-  "falling weekly closes are not MA4>MA7>MA10",
+  !weeklyStacked(bars(Array.from({ length: 60 }, (_, i) => 70 - i))),
+  "falling weekly closes are not MA5>MA10>MA60",
+);
+assert(
+  weeklyStacked(bars([...Array.from({ length: 59 }, () => 20), 60])),
+  "a single pop on top of a flat tape still stacks MA5>MA10>MA60",
 );
 assert(!weeklyStacked(null), "missing week bars is not a hit");
 

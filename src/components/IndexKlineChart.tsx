@@ -7,8 +7,8 @@ import type { KBar, KlinePeriod } from "@/lib/types";
 
 const UP = "#ff5c5c";
 const DOWN = "#1ecb93";
-const MA4 = "#e4b454";
-const MA4_STAND = "#2ad4c8";
+const MA5 = "#e4b454";
+const MA5_STAND = "#2ad4c8";
 
 function formatChartTime(time: unknown, withDate: boolean, period: KlinePeriod): string {
   let value = "";
@@ -75,8 +75,8 @@ export default function IndexKlineChart({
       wickUpColor: UP,
       wickDownColor: DOWN,
     });
-    const ma4 = chart.addLineSeries({
-      color: MA4,
+    const ma5Line = chart.addLineSeries({
+      color: MA5,
       lineWidth: 2,
       priceLineVisible: false,
       lastValueVisible: true,
@@ -84,7 +84,7 @@ export default function IndexKlineChart({
     });
     chartRef.current = chart;
     candleRef.current = candle;
-    maRef.current = ma4;
+    maRef.current = ma5Line;
     return () => {
       chart.remove();
       chartRef.current = null;
@@ -95,13 +95,13 @@ export default function IndexKlineChart({
 
   useEffect(() => {
     const candle = candleRef.current;
-    const ma4 = maRef.current;
+    const ma5Line = maRef.current;
     const chart = chartRef.current;
-    if (!candle || !ma4 || !chart) return;
+    if (!candle || !ma5Line || !chart) return;
     const minMove = digits >= 3 ? 0.001 : 0.01;
     candle.applyOptions({ priceFormat: { type: "price", precision: digits, minMove } });
-    ma4.applyOptions({
-      color: stand ? MA4_STAND : MA4,
+    ma5Line.applyOptions({
+      color: stand ? MA5_STAND : MA5,
       priceFormat: { type: "price", precision: digits, minMove },
     });
     const closes = bars.map((bar) => bar.close);
@@ -114,9 +114,9 @@ export default function IndexKlineChart({
         close: bar.close,
       })),
     );
-    ma4.setData(
+    ma5Line.setData(
       bars.flatMap((bar, i) => {
-        const value = maAt(closes, 4, i);
+        const value = maAt(closes, 5, i);
         return value == null ? [] : [{ time: bar.time as Time, value }];
       }),
     );

@@ -29,20 +29,20 @@ export function quotesInstrument(code: string): QuotesInstrument | undefined {
 }
 
 /**
- * 已经是周 K 的入参，最新一根呈 MA4>MA7>MA10。
- * 注意与 screenerLogic.weekMaStacked 区分：那个接日 K，会先拼周再比。
+ * 已经是周 K 的入参，最新一根呈 MA5>MA10>MA60。
+ * 注意与 screenerLogic 的日 K 判定区分：那个接日 K，会先拼周再比。
  */
 export function weeklyStacked(bars: KBar[] | null | undefined): boolean {
-  if (!bars || bars.length < 10) return false;
+  if (!bars || bars.length < 60) return false;
   const closes = bars.map((bar) => bar.close);
   const last = closes.length - 1;
-  const ma4 = maAt(closes, 4, last);
-  const ma7 = maAt(closes, 7, last);
+  const ma5 = maAt(closes, 5, last);
   const ma10 = maAt(closes, 10, last);
-  return ma4 != null && ma7 != null && ma10 != null && ma4 > ma7 && ma7 > ma10;
+  const ma60 = maAt(closes, 60, last);
+  return ma5 != null && ma10 != null && ma60 != null && ma5 > ma10 && ma10 > ma60;
 }
 
-/** 周 K 已呈 MA4>MA7>MA10 的排前面，其余保持原顺序。 */
+/** 周 K 已呈 MA5>MA10>MA60 的排前面，其余保持原顺序。 */
 export function sortQuotesByWeekStack<T>(items: readonly T[], stacked: (item: T) => boolean): T[] {
   const ranked = items.map((item, index) => ({ item, index, on: stacked(item) }));
   ranked.sort((a, b) => Number(b.on) - Number(a.on) || a.index - b.index);

@@ -326,7 +326,7 @@ export default function Holdings() {
                     {status ? (
                       <div className={`mt-1 text-xs ${hold ? "text-down" : "text-up"}`}>{status.label}</div>
                     ) : (
-                      <div className="mt-1 text-xs text-mute">{statusLoading ? "按 MA4 核对…" : "待核对"}</div>
+                      <div className="mt-1 text-xs text-mute">{statusLoading ? "按 MA5 核对…" : "待核对"}</div>
                     )}
                     {status ? <HoldingFlagRows status={status} /> : null}
                   </button>
@@ -367,7 +367,7 @@ export default function Holdings() {
       </div>
 
       <p className="pb-1 text-center text-[11px] text-mute">
-        搜索加入或从选股点 + 。看三项：股价日K高于MA4、板块概念红框、股价高于昨日。满足为红、不满足为灰；两项及以上灰色则离场清仓，否则继续持有。仅供看盘学习，不构成投资建议。
+        搜索加入或从选股点 + 。看三项：股价日K高于MA5、板块概念红框、股价高于昨日。满足为红、不满足为灰；两项及以上灰色则离场清仓，否则继续持有。仅供看盘学习，不构成投资建议。
       </p>
     </div>
   );

@@ -1,20 +1,18 @@
 import { mergeTrendScan, type TrendScan } from "./boardLive";
 import { listAllIndustryBoards, listBoardMembers, listTonghuashunConcepts } from "./boards";
 import { cached } from "./cache";
-import { bareCode, isGrowthBoardShare, isStName, isTonghuashunBoard } from "./codes";
+import { bareCode, isGrowthBoardShare, isTonghuashunBoard } from "./codes";
 import { UpstreamError } from "./http";
 import { mapPool } from "./pool";
 import {
   captureSectorTrends,
   indexCouldBeOpen,
-  listMa4CrossStocks,
+  listMa5CrossStocks,
   memberGainsInWindow,
-  openPriceTrend,
-  standsOnMa4,
+  standsOnMa5,
   type SectorMemberPath,
   type SectorTrendSegment,
 } from "./sectorTrend";
-import { decorateMa4Crosses, trendBoxDays, type SectorMa4Member, type SectorMa4Screen } from "./screenerLogic";
 import { alignedLivePrice, shanghaiTradeDate, withLiveClose } from "./thsRealtime";
 import { fetchTonghuashunSeries } from "./sources/tonghuashun";
 import { fetchTencentKline } from "./sources/tencent";
@@ -48,7 +46,7 @@ export type SectorTrendReport = {
   roster: SectorTrendMember[];
   pct5: number | null;
   memberCount: number;
-  onMa4: boolean;
+  onMa5: boolean;
 };
 
 /**
@@ -122,7 +120,7 @@ function toMemberPaths(series: Array<{ code: string; name: string; bars: KBar[] 
 
 /** 日线 MA10 只要 10 根；多留一些以便红框从更早的起点走到现在。 */
 const TREND_BARS = 700;
-/** 红框是否还开着要够算日线 MA4>MA7，大约 7～20 根。 */
+/** 红框是否还开着要够算日线 MA5>MA10，至少 10 根，多留一些。 */
 const LIVE_BARS = 160;
 
 async function boardSeries(code: string, count: number): Promise<{ name: string; bars: KBar[] }> {
@@ -161,106 +159,17 @@ export async function getSectorTrend(code: string): Promise<SectorTrendReport> {
   );
 }
 
-function toScreenMembers(rows: BoardMember[]): SectorMa4Member[] {
-  return rows.map((item) => ({
-    code: item.code,
-    name: item.name,
-    price: item.price,
-    pct: item.pct,
-    turnover: item.turnover,
-  }));
-}
-
-function emptyBoardScreen(
-  code: string,
-  name: string,
-  onMa4: boolean,
-  lastTime: string | undefined,
-): SectorMa4Screen {
-  return {
-    code,
-    name,
-    onMa4,
-    lastTime,
-    openTrend: null,
-    crosses: [],
-    members: [],
-  };
-}
-
-/** 选股用：红框还开着时先给出完整成分股名单，日/周均线稍后再补。 */
-export async function loadBoardMa4Roster(code: string): Promise<SectorMa4Screen | null> {
-  const boardCode = code.trim();
-  if (!isTonghuashunBoard(boardCode)) return null;
-  const series = await liveSeries(boardCode);
-  const bars = series.bars;
-  if (bars.length < 4) return null;
-  const lastTime = bars.at(-1)?.time;
-  const onMa4 = standsOnMa4(bars);
-  const name = series.name || boardCode;
-  const open = lastTime ? openPriceTrend(bars) : null;
-  if (!lastTime || !open || open.end !== lastTime) {
-    return emptyBoardScreen(boardCode, name, onMa4, lastTime);
-  }
-  const members = await loadMembers(boardCode, SCREENER_BOARD_MEMBER_LIMIT);
-  if (members.length < 5) return null;
-  return {
-    code: boardCode,
-    name,
-    onMa4,
-    lastTime,
-    openTrend: { start: open.start, end: open.end, status: open.status },
-    boxDays: trendBoxDays(open.start, open.end, bars),
-    crosses: [],
-    members: toScreenMembers(members),
-  };
-}
-
-function prepareScreenerStocks(stocks: MemberKline[]): MemberKline[] {
-  const asOf = shanghaiTradeDate();
-  return stocks.map((stock) => {
-    const bars = withLiveClose(stock.bars, stock.price, asOf);
-    const lastClose = bars.at(-1)?.close ?? null;
-    return {
-      ...stock,
-      bars,
-      price: alignedLivePrice(stock.price, lastClose) ?? lastClose,
-    };
-  });
-}
-
-export function applyMa4Crosses(screen: SectorMa4Screen, stocks: MemberKline[]): SectorMa4Screen {
-  const memberIds = new Set(screen.members.map((item) => bareCode(item.code)));
-  const inBoard = prepareScreenerStocks(stocks.filter((stock) => memberIds.has(bareCode(stock.code))));
-  if (!screen.openTrend || !inBoard.length) return { ...screen, crosses: [] };
-  const eligible = inBoard.filter((stock) => !isGrowthBoardShare(stock.code) && !isStName(stock.name));
-  const crosses = decorateMa4Crosses(listMa4CrossStocks(screen.openTrend, eligible), inBoard);
-  const quoted = fillMemberQuotes(
-    screen.members.map((item) => ({ ...item, amount: null })),
-    inBoard,
-  );
-  return {
-    ...screen,
-    crosses,
-    members: toScreenMembers(quoted),
-  };
-}
-
 export async function loadScreenerMemberKlines(members: BoardMember[]): Promise<MemberKline[]> {
   return memberSeries(members, 80, 8, 0);
 }
 
-/** 选股用：只要红框还开着，就扫成分股日 K 是否站上 MA4，不要求指数当天还站上 MA4。 */
-export async function loadBoardMa4Screen(code: string): Promise<SectorMa4Screen | null> {
-  const roster = await loadBoardMa4Roster(code);
-  if (!roster?.openTrend || roster.members.length < 5) return roster;
-  const stocks = await memberSeries(
-    roster.members.map((item) => ({ ...item, amount: null })),
-    80,
-    6,
-  );
-  if (stocks.length < 5) return roster;
-  return applyMa4Crosses(roster, stocks);
+/**
+ * 选股要按板块指数日线判「站上 MA5 或 MA5>MA10」。
+ * 和板块页共用同一个缓存键，板块页刚扫过的话这里直接命中，不重复抓。
+ */
+export async function loadBoardMa5Bars(code: string): Promise<KBar[]> {
+  const series = await liveSeries(code);
+  return series.bars;
 }
 
 async function loadSectorTrend(boardCode: string): Promise<SectorTrendReport> {
@@ -296,7 +205,7 @@ async function loadSectorTrend(boardCode: string): Promise<SectorTrendReport> {
     const trendRoster = quoted
       .map((item) => ({ ...item, gain: gains.get(item.code) ?? null }))
       .sort((a, b) => (b.gain ?? -999) - (a.gain ?? -999));
-    const maCrosses = listMa4CrossStocks(
+    const maCrosses = listMa5CrossStocks(
       segment,
       stocks.filter((stock) => !isGrowthBoardShare(stock.code)),
     );
@@ -311,7 +220,7 @@ async function loadSectorTrend(boardCode: string): Promise<SectorTrendReport> {
     roster,
     pct5,
     memberCount: members.length,
-    onMa4: standsOnMa4(bars, board.price),
+    onMa5: standsOnMa5(bars, board.price),
   };
 }
 
@@ -336,13 +245,13 @@ async function scanOpenTrend(
   const live = klines.filter((item) => indexCouldBeOpen(item.bars));
   return {
     codes: live.map((item) => item.code),
-    offMa4: live.filter((item) => !standsOnMa4(item.bars)).map((item) => item.code),
+    offMa5: live.filter((item) => !standsOnMa5(item.bars)).map((item) => item.code),
   };
 }
 
 /**
  * 最新一根还落在趋势区间里的板块代码。
- * 下拉标红只看日线 MA4>MA7 开出的红框是否还在（指数未低于日线 MA7），避免对全市场成分股再扫一遍把当前板块拖死。
+ * 下拉标红只看日线 MA5>MA10 开出的红框是否还在（指数未低于日线 MA10），避免对全市场成分股再扫一遍把当前板块拖死。
  * 选股扫行业和概念。板块页一进就扫指数红框给下拉标红，不等点进某个板块；点进去只补成分股龙头，不再改红白。
  */
 export async function listBoardsInTrend(
@@ -360,7 +269,7 @@ export async function listBoardsInTrend(
     if (scope === "concept") {
       return await loadTrendScan("boards-in-open-trend:concept:v23", onLive, async (emit) => {
         const boards = await listTonghuashunConcepts().catch(() => [] as SectorItem[]);
-        if (!boards.length) return { codes: [] as string[], offMa4: [] as string[] };
+        if (!boards.length) return { codes: [] as string[], offMa5: [] as string[] };
         return scanOpenTrend(boards, 10, emit);
       });
     }
@@ -369,7 +278,7 @@ export async function listBoardsInTrend(
       return scanOpenTrend(boards, 8, emit);
     });
   } catch {
-    return { codes: [], offMa4: [] };
+    return { codes: [], offMa5: [] };
   }
 }
 

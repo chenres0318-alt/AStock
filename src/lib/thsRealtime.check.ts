@@ -39,7 +39,7 @@ assert(withToday([friday], sundayDrift).at(-1)?.time === "2026-10-23", "a weeken
 assert(alignedLivePrice(10.21, 10.21) === 10.21, "the same-session print is kept");
 assert(alignedLivePrice(9.5, 10.21) === 9.5, "a live dump under the last close is still the spot");
 assert(alignedLivePrice(18.23, 10.21) == null, "an unadjusted quote far above the qfq close is dropped");
-assert(alignedLivePrice(1, 20) === 1, "a live print collapsing under MA4 is not treated as a bad quote");
+assert(alignedLivePrice(1, 20) === 1, "a live print collapsing under the average is not treated as a bad quote");
 
 const thruNov10: KBar[] = [
   { time: "2026-11-06", open: 9.85, high: 9.85, low: 9.85, close: 9.85, volume: 0 },

@@ -1,12 +1,12 @@
 import { maAt } from "./ma";
 import type { HoldingAdvice, KBar } from "./types";
 
-export function closeStandsOnMa4(bars: KBar[]): boolean {
-  if (bars.length < 4) return false;
+export function closeStandsOnMa5(bars: KBar[]): boolean {
+  if (bars.length < 5) return false;
   const closes = bars.map((bar) => bar.close);
   const last = closes.length - 1;
-  const ma4 = maAt(closes, 4, last);
-  return ma4 != null && ma4 > 0 && closes[last] >= ma4;
+  const ma5 = maAt(closes, 5, last);
+  return ma5 != null && ma5 > 0 && closes[last] >= ma5;
 }
 
 export function closeLowerThanPrev(bars: KBar[]): boolean {
@@ -23,11 +23,11 @@ export function closeHigherThanPrev(bars: KBar[]): boolean {
   return last != null && prev != null && last > prev;
 }
 
-export function consecutiveMa4Days(bars: KBar[]): number {
-  if (!closeStandsOnMa4(bars)) return 0;
+export function consecutiveMa5Days(bars: KBar[]): number {
+  if (!closeStandsOnMa5(bars)) return 0;
   let days = 1;
-  for (let len = bars.length - 1; len >= 4; len -= 1) {
-    if (!closeStandsOnMa4(bars.slice(0, len))) break;
+  for (let len = bars.length - 1; len >= 5; len -= 1) {
+    if (!closeStandsOnMa5(bars.slice(0, len))) break;
     days += 1;
   }
   return days;
@@ -48,21 +48,21 @@ export type HoldingCheckRow = { label: string; on: boolean };
 export const HOLD_EXIT_GRAY_MIN = 2;
 
 export function holdingCheckRows(flags: {
-  stockOnMa4: boolean;
+  stockOnMa5: boolean;
   sectorInRedBox: boolean;
   conceptInRedBox: boolean;
   stockAbovePrev: boolean;
 }): HoldingCheckRow[] {
   return [
-    { label: "股价日K高于MA4", on: flags.stockOnMa4 },
+    { label: "股价日K高于MA5", on: flags.stockOnMa5 },
     { label: "板块概念红框", on: flags.sectorInRedBox && flags.conceptInRedBox },
     { label: "股价高于昨日", on: flags.stockAbovePrev },
   ];
 }
 
 export function adviseHolding(input: {
-  stockOnMa4: boolean;
-  sectorOnMa4: boolean;
+  stockOnMa5: boolean;
+  sectorOnMa5: boolean;
   sectorInRedBox: boolean;
   hasSector: boolean;
   sectorResolved: boolean;
@@ -77,8 +77,8 @@ export function adviseHolding(input: {
   const conceptInRedBox = Boolean(input.conceptInRedBox);
   const stockAbovePrev = Boolean(input.stockAbovePrev);
   const flags = {
-    stockOnMa4: input.stockOnMa4,
-    sectorOnMa4: input.hasSector && input.sectorResolved ? input.sectorOnMa4 : false,
+    stockOnMa5: input.stockOnMa5,
+    sectorOnMa5: input.hasSector && input.sectorResolved ? input.sectorOnMa5 : false,
     sectorInRedBox: input.sectorInRedBox,
     conceptInRedBox,
     stockCloseDown,

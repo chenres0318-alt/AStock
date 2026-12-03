@@ -2,58 +2,13 @@ import { maAt, priceOnMa } from "./ma";
 import { alignedLivePrice } from "./thsRealtime";
 import type { KBar } from "./types";
 
-export type SectorMa4Cross = {
-  code: string;
-  name: string;
-  days: number;
-  time: string;
-  /** 最新一根日线 MA4 上叉 MA7。 */
-  ma4CrossUpMa7?: boolean;
-  /** 周 K 收盘站上周线 MA4。 */
-  weekOnMa4?: boolean;
-  /** 周 K 收盘站上周线 MA7。 */
-  weekOnMa7?: boolean;
-  /** 月 K 收盘站上月线 MA4。 */
-  monthOnMa4?: boolean;
-  /** 周 K 连续站上 MA4 的周数。选股只要首周（上一周未站上）。 */
-  weekDays?: number;
-  /** 本周站上之前，连续没站上周线 MA4 的周数。 */
-  weekGap?: number;
-  /** 月 K 连续站上 MA4 的月数。 */
-  monthDays?: number;
-  /** 最新一根日线 MA4 在 MA7 上方。 */
-  ma4OnMa7?: boolean;
-  /** MA4 上叉 MA7 已持续的交易日数；未上叉为 0。 */
-  crossDays?: number;
-  /** 日 K 同时站上 MA4、MA7、MA10 的交易日数。 */
-  holdDays?: number;
-};
-
-export type SectorMa4Member = {
-  code: string;
-  name: string;
-  price: number | null;
-  pct: number | null;
-  turnover: number | null;
-};
-
-export type SectorMa4Screen = {
-  code: string;
-  name: string;
-  onMa4: boolean;
-  lastTime: string | undefined;
-  openTrend: { start: string; end: string; status: "open" | "closed" } | null;
-  /** 当前红框从开始到最新一根的交易日数。 */
-  boxDays?: number;
-  crosses: SectorMa4Cross[];
-  members: SectorMa4Member[];
-};
-
 export type ScreenerBoardRef = {
   code: string;
   name: string;
   /** 该板块当前红框已持续的交易日数。 */
   days?: number;
+  /** 选股附加条件用：该板块指数本身站上 MA5 或 MA5 在 MA10 上方。 */
+  ma5?: boolean;
 };
 
 function stockId(code: string): string {
@@ -124,303 +79,6 @@ export function dailyToMonthly(bars: KBar[]): KBar[] {
   return collapseBars(groups);
 }
 
-function closeOnMa(closes: number[], period: number, index: number, spot = closes[index]): boolean {
-  return priceOnMa(spot, maAt(closes, period, index));
-}
-
-function closeOnMa4(closes: number[], index: number, spot = closes[index]): boolean {
-  return closeOnMa(closes, 4, index, spot);
-}
-
-function consecutiveOnPeriods(closes: number[], periods: number[], spot?: number | null): number {
-  const minIndex = Math.max(...periods) - 1;
-  if (closes.length <= minIndex) return 0;
-  const last = closes.length - 1;
-  const lastSpot = alignedLivePrice(spot, closes[last]) ?? closes[last];
-  const onAll = (index: number, price = closes[index]) =>
-    periods.every((period) => closeOnMa(closes, period, index, price));
-  if (!onAll(last, lastSpot)) return 0;
-  let n = 1;
-  for (let i = last - 1; i >= minIndex; i -= 1) {
-    if (!onAll(i)) break;
-    n += 1;
-  }
-  return n;
-}
-
-/** 从最新一根往前数，收盘连续站上 MA4 的根数。 */
-export function consecutiveOnMa4(closes: number[], spot?: number | null): number {
-  return consecutiveOnPeriods(closes, [4], spot);
-}
-
-/** 从最新一根往前数，收盘连续同时站上 MA4、MA7、MA10 的根数。 */
-export function consecutiveOnMa4AndMa7AndMa10(closes: number[], spot?: number | null): number {
-  return consecutiveOnPeriods(closes, [4, 7, 10], spot);
-}
-
-function seriesWithSpot(closes: number[], index: number, spot?: number | null): number[] {
-  if (index !== closes.length - 1) return closes;
-  const last = alignedLivePrice(spot, closes[index]) ?? closes[index];
-  if (last === closes[index]) return closes;
-  const next = closes.slice();
-  next[index] = last;
-  return next;
-}
-
-function maRibbonParts(
-  closes: number[],
-  index: number,
-  spot?: number | null,
-): { onMa4: boolean; stacked: boolean; rising: boolean } | null {
-  if (index < 10 || index >= closes.length) return null;
-  const series = seriesWithSpot(closes, index, spot);
-  const price = series[index];
-  const ma4 = maAt(series, 4, index);
-  const ma7 = maAt(series, 7, index);
-  const ma10 = maAt(series, 10, index);
-  const prev4 = maAt(closes, 4, index - 1);
-  const prev7 = maAt(closes, 7, index - 1);
-  const prev10 = maAt(closes, 10, index - 1);
-  if (ma4 == null || ma7 == null || ma10 == null || prev4 == null || prev7 == null || prev10 == null) return null;
-  return {
-    onMa4: priceOnMa(price, ma4),
-    stacked: ma4 > ma7 && ma7 > ma10,
-    rising: ma4 > prev4 && ma7 > prev7 && ma10 > prev10,
-  };
-}
-
-/** 收盘站上 MA4，且 MA4>MA7>MA10，三根均线都比上一根高。 */
-export function maRibbonOk(closes: number[], index: number, spot?: number | null): boolean {
-  const parts = maRibbonParts(closes, index, spot);
-  return Boolean(parts?.onMa4 && parts.stacked && parts.rising);
-}
-
-/** 从最新一根往前数，日 K 连续「站上 MA4 且 MA4>MA7>MA10 且三线向上」的交易日。 */
-export function consecutiveMaRibbonStackDays(closes: number[], spot?: number | null): number {
-  if (closes.length < 11) return 0;
-  const last = closes.length - 1;
-  if (!maRibbonOk(closes, last, spot)) return 0;
-  let n = 1;
-  for (let i = last - 1; i >= 10; i -= 1) {
-    if (!maRibbonOk(closes, i)) break;
-    n += 1;
-  }
-  return n;
-}
-
-export type RibbonHit = {
-  code: string;
-  name: string;
-  /** 周 K 连续 MA4>MA7>MA10 的周数。 */
-  days: number;
-  weekDays: number;
-  /** 日 K 连续站上 MA4 且 MA4>MA7>MA10 且三线向上的天数。 */
-  dayDays: number;
-  since: string;
-  price: number | null;
-  pct: number | null;
-  turnover: number | null;
-  sector: string;
-  sectorCode: string;
-  boards: ScreenerBoardRef[];
-};
-
-function weekStackedAt(closes: number[], index: number, spot?: number | null): boolean {
-  if (index < 9 || index >= closes.length) return false;
-  const series = seriesWithSpot(closes, index, spot);
-  const ma4 = maAt(series, 4, index);
-  const ma7 = maAt(series, 7, index);
-  const ma10 = maAt(series, 10, index);
-  return ma4 != null && ma7 != null && ma10 != null && ma4 > ma7 && ma7 > ma10;
-}
-
-/** 周 K 现价对应的收盘呈 MA4>MA7>MA10 多头排列。 */
-export function weekMaStacked(bars: KBar[], price?: number | null): boolean {
-  return consecutiveWeekMaStacked(bars, price) >= 1;
-}
-
-/** 从当周往前数，周 K 连续呈 MA4>MA7>MA10 的周数。 */
-export function consecutiveWeekMaStacked(bars: KBar[], price?: number | null): number {
-  const closes = dailyToWeekly(bars).map((bar) => bar.close);
-  const last = closes.length - 1;
-  if (!weekStackedAt(closes, last, price)) return 0;
-  let n = 1;
-  for (let i = last - 1; i >= 9; i -= 1) {
-    if (!weekStackedAt(closes, i)) break;
-    n += 1;
-  }
-  return n;
-}
-
-function preferShorterRibbon(hit: RibbonHit, prev: RibbonHit): RibbonHit {
-  if (hit.weekDays !== prev.weekDays) return hit.weekDays < prev.weekDays ? hit : prev;
-  if (hit.dayDays !== prev.dayDays) return hit.dayDays < prev.dayDays ? hit : prev;
-  return prev;
-}
-
-/**
- * 不看板块红框。股价站上 MA4，日 K MA4>MA7>MA10，三根均线都比上一日高。
- * 周 K 须呈 MA4>MA7>MA10 排列。
- * 先按周 K 连续排列周数从短到长，同周数再按日 K 连续排列天数从短到长。同一只股票只留一条。不含科创、创业、北交所、ST。
- */
-export function collectRibbonHits(
-  stocks: Array<{
-    code: string;
-    name: string;
-    bars: KBar[];
-    price?: number | null;
-    pct?: number | null;
-    turnover?: number | null;
-    sector?: string;
-    sectorCode?: string;
-    boards?: ScreenerBoardRef[];
-  }>,
-): RibbonHit[] {
-  const best = new Map<string, RibbonHit>();
-  for (const stock of stocks) {
-    if (!isScreenerShare(stock.code, stock.name)) continue;
-    const weekBars = dailyToWeekly(stock.bars);
-    const weekDays = consecutiveWeekMaStacked(stock.bars, stock.price);
-    if (weekDays < 1) continue;
-    const closes = stock.bars.map((bar) => bar.close);
-    const dayDays = consecutiveMaRibbonStackDays(closes, stock.price);
-    if (dayDays < 1) continue;
-    const since = weekBars[weekBars.length - weekDays]?.time ?? "";
-    const boards = ribbonHitBoards(stock);
-    const primary = boards.find((item) => isIndustryBoard(item.code)) ?? boards[0] ?? { code: "", name: "" };
-    const hit: RibbonHit = {
-      code: stock.code,
-      name: stock.name,
-      days: weekDays,
-      weekDays,
-      dayDays,
-      since,
-      price: stock.price ?? null,
-      pct: stock.pct ?? null,
-      turnover: stock.turnover ?? null,
-      sector: primary.name,
-      sectorCode: primary.code,
-      boards,
-    };
-    const prev = best.get(hit.code);
-    if (!prev) {
-      best.set(hit.code, hit);
-      continue;
-    }
-    const keep = preferShorterRibbon(hit, prev);
-    const merged = sortScreenerBoards([...prev.boards, ...hit.boards]);
-    const home = merged.find((item) => isIndustryBoard(item.code)) ?? merged[0] ?? keep;
-    best.set(hit.code, { ...keep, boards: merged, sector: home.name, sectorCode: home.code });
-  }
-  return [...best.values()].sort((a, b) => {
-    if (a.weekDays !== b.weekDays) return a.weekDays - b.weekDays;
-    if (a.dayDays !== b.dayDays) return a.dayDays - b.dayDays;
-    return a.name.localeCompare(b.name, "zh-CN");
-  });
-}
-
-function periodStand(
-  bars: KBar[],
-  price?: number | null,
-  periods: number[] = [4],
-): { on: boolean; days: number; since: string } {
-  const closes = bars.map((bar) => bar.close);
-  const days = consecutiveOnPeriods(closes, periods, price);
-  if (!days) return { on: false, days: 0, since: "" };
-  return { on: true, days, since: bars[bars.length - days]?.time ?? "" };
-}
-
-function ma4AboveMa7(closes: number[], index: number): boolean {
-  const ma4 = maAt(closes, 4, index);
-  const ma7 = maAt(closes, 7, index);
-  return ma4 != null && ma7 != null && ma4 > ma7;
-}
-
-/** 最新一根日线：前一日 MA4 还在 MA7 下方或持平，当日 MA4 站上 MA7。 */
-export function ma4CrossedUpMa7(closes: number[], index = closes.length - 1): boolean {
-  const ma4Prev = maAt(closes, 4, index - 1);
-  const ma7Prev = maAt(closes, 7, index - 1);
-  if (ma4Prev == null || ma7Prev == null) return false;
-  return ma4Prev <= ma7Prev && ma4AboveMa7(closes, index);
-}
-
-/** MA4 持续在 MA7 上方的交易日数；未站上则为 0。 */
-export function consecutiveMa4AboveMa7(closes: number[]): number {
-  if (closes.length < 7) return 0;
-  const last = closes.length - 1;
-  if (!ma4AboveMa7(closes, last)) return 0;
-  let n = 1;
-  for (let i = last - 1; i >= 6; i -= 1) {
-    if (!ma4AboveMa7(closes, i)) break;
-    n += 1;
-  }
-  return n;
-}
-
-/** 本周收盘站上周线 MA4 之前，连续没站上的周数。还没有 MA4 的周不算空。 */
-export function weeksOffMa4Before(closes: number[]): number {
-  if (closes.length < 4) return 0;
-  const last = closes.length - 1;
-  if (!closeOnMa4(closes, last)) return 0;
-  let n = 0;
-  for (let i = last - 1; i >= 3; i -= 1) {
-    if (closeOnMa4(closes, i)) break;
-    n += 1;
-  }
-  return n;
-}
-
-export function decorateMa4Crosses(
-  crosses: SectorMa4Cross[],
-  stocks: Array<{ code: string; bars: KBar[]; price?: number | null }>,
-): SectorMa4Cross[] {
-  const byCode = new Map(stocks.map((stock) => [stock.code, stock]));
-  return crosses.map((cross) => {
-    const stock = byCode.get(cross.code);
-    if (!stock) {
-      return {
-        ...cross,
-        ma4CrossUpMa7: false,
-        weekOnMa4: false,
-        weekOnMa7: false,
-        monthOnMa4: false,
-        weekDays: 0,
-        weekGap: 0,
-        monthDays: 0,
-        ma4OnMa7: false,
-        crossDays: 0,
-        holdDays: cross.days,
-      };
-    }
-    const closes = stock.bars.map((bar) => bar.close);
-    const weekBars = dailyToWeekly(stock.bars);
-    const weekMa4 = periodStand(weekBars, stock.price);
-    const week = periodStand(weekBars, stock.price, [4, 7]);
-    const month = periodStand(dailyToMonthly(stock.bars), stock.price);
-    const weekCloses = weekBars.map((bar) => bar.close);
-    const crossed = ma4CrossedUpMa7(closes);
-    const crossDays = consecutiveMa4AboveMa7(closes);
-    const ma4Days = consecutiveOnMa4(closes, stock.price) || cross.days;
-    const allThreeDays = consecutiveOnMa4AndMa7AndMa10(closes, stock.price);
-    const ma4Since = ma4Days && stock.bars.length >= ma4Days ? stock.bars[stock.bars.length - ma4Days]?.time : cross.time;
-    return {
-      ...cross,
-      days: ma4Days,
-      time: ma4Since || cross.time,
-      ma4CrossUpMa7: crossed,
-      ma4OnMa7: ma4AboveMa7(closes, closes.length - 1),
-      weekOnMa4: weekMa4.on,
-      weekOnMa7: week.on,
-      monthOnMa4: month.on,
-      weekDays: weekMa4.days,
-      weekGap: weeksOffMa4Before(weekCloses),
-      monthDays: month.days,
-      crossDays,
-      holdDays: allThreeDays,
-    };
-  });
-}
-
 function isIndustryBoard(code: string): boolean {
   return /^881\d{3}$/.test(code.trim());
 }
@@ -449,6 +107,217 @@ function sortScreenerBoards(boards: ScreenerBoardRef[]): ScreenerBoardRef[] {
   return unique.sort((a, b) => {
     const byKind = Number(isIndustryBoard(b.code)) - Number(isIndustryBoard(a.code));
     if (byKind !== 0) return byKind;
+    return a.name.localeCompare(b.name, "zh-CN");
+  });
+}
+
+/** 均线排列：多头指 MA10 在 MA60 上方，空头指 MA10 在 MA60 下方。 */
+export type MaTrend = "bull" | "bear";
+
+function ma5AboveMa10At(closes: number[], index: number): boolean {
+  const fast = maAt(closes, 5, index);
+  const slow = maAt(closes, 10, index);
+  return fast != null && slow != null && fast > slow;
+}
+
+/**
+ * MA5 在 MA10 上方的连续交易日数。上叉当天算 1 天，没在上方则为 0。
+ * MA10 要 10 根才成型，所以少于 10 根日线一律当没上叉。
+ */
+export function consecutiveMa5AboveMa10(closes: number[]): number {
+  if (closes.length < 10) return 0;
+  const last = closes.length - 1;
+  if (!ma5AboveMa10At(closes, last)) return 0;
+  let n = 1;
+  for (let i = last - 1; i >= 9; i -= 1) {
+    if (!ma5AboveMa10At(closes, i)) break;
+    n += 1;
+  }
+  return n;
+}
+
+/**
+ * 最新一根的 MA10 与 MA60 谁在上面。MA60 要 60 根才成型，不够或两根粘合都返回 null，
+ * 判不出属于哪种形态的标的不进池。
+ */
+export function ma10Trend(closes: number[]): MaTrend | null {
+  const last = closes.length - 1;
+  const fast = maAt(closes, 10, last);
+  const slow = maAt(closes, 60, last);
+  if (fast == null || slow == null) return null;
+  if (Math.round(fast * 100) === Math.round(slow * 100)) return null;
+  return fast > slow ? "bull" : "bear";
+}
+
+/**
+ * 板块指数是否「站上 MA5」或「MA5 在 MA10 上方」。
+ * 板块指数一般拿不到实时价，就用最新一根日线的收盘；传入 spot 时按现价优先。
+ * 不足 5 根日线判不出来，当不满足。
+ */
+export function boardPassesMa5(bars: KBar[], spot?: number | null): boolean {
+  const closes = bars.map((bar) => bar.close);
+  const last = closes.length - 1;
+  const ma5 = maAt(closes, 5, last);
+  if (ma5 == null) return false;
+  const price = alignedLivePrice(spot, closes[last]) ?? closes[last];
+  if (priceOnMa(price, ma5)) return true;
+  const ma10 = maAt(closes, 10, last);
+  return ma10 != null && ma5 > ma10;
+}
+
+/** 当日收盘（现价优先）站上 MA5。 */
+export function closeAboveMa5(closes: number[], spot?: number | null): boolean {
+  const last = closes.length - 1;
+  const ma5 = maAt(closes, 5, last);
+  if (ma5 == null) return false;
+  const price = alignedLivePrice(spot, closes[last]) ?? closes[last];
+  return priceOnMa(price, ma5);
+}
+
+export type MaCrossKind = "stock" | "etf";
+
+/**
+ * 选股扫描手里的序列。
+ * 只需要收盘价和最近几根日期，不必常驻整根 KBar：
+ * 全市场几千只 × 80 根 K 对象会把进程内存吃穿（dev 下直接 Zone Allocation failed）。
+ */
+export type ScreenSeries = {
+  code: string;
+  name: string;
+  bars?: KBar[];
+  closes?: number[];
+  /** 与 closes 尾部对齐的日期，够回推上叉那根就行，上叉最多 2 天，留 3 个足够。 */
+  times?: string[];
+  price?: number | null;
+  pct?: number | null;
+  turnover?: number | null;
+  sector?: string;
+  sectorCode?: string;
+  boards?: ScreenerBoardRef[];
+  kind?: MaCrossKind;
+};
+
+export type Ma5CrossHit = {
+  code: string;
+  name: string;
+  kind: MaCrossKind;
+  price: number | null;
+  pct: number | null;
+  turnover: number | null;
+  /** 多头 = MA10 在 MA60 上方（回踩后再上）；空头 = MA10 在 MA60 下方（下跌中反抽）。 */
+  trend: MaTrend;
+  /** MA5 在 MA10 上方的连续交易日数，上叉当天为 1。 */
+  crossDays: number;
+  /** MA5 上叉 MA10 的那根 K 线日期。 */
+  crossAt: string;
+  /** 当日 MA5，用来对照收盘价站上多少。 */
+  ma5: number | null;
+  sector: string;
+  sectorCode: string;
+  boards: ScreenerBoardRef[];
+};
+
+/**
+ * 选 MA5 刚上叉 MA10 的标的，同时要求当日收盘站上 MA5，按 MA10 与 MA60 的排列分两种形态：
+ *   1. 多头回踩：MA10 > MA60，趋势向上，价格回踩后重新拉起；
+ *   2. 空头反抽：MA10 < MA60，趋势还没走好，属于下跌过程中的反抽。
+ * MA5 在 MA10 上方不超过 maxCrossDays 个交易日（上叉当天算第 1 天）。
+ *
+ * 股票照旧只留沪深主板，科创、创业、北交所、ST 不进池；ETF 是有意放进来的，
+ * 不过 isScreenerShare 那套代码前缀规则不适用，走 kind 分支跳过。
+ * 同一只标的同时命中多个板块时合并板块，上叉天数取较短的。
+ */
+export function collectMa5CrossHits(
+  stocks: ScreenSeries[],
+  maxCrossDays = 2,
+  /**
+   * 板块过关判定：true 站上 MA5 或 MA5>MA10，false 明确不过，null 表示这块数据没取到。
+   * 不传就只按个股规则选，老行为不变。
+   */
+  boardState?: (code: string) => boolean | null,
+): Ma5CrossHit[] {
+  const best = new Map<string, Ma5CrossHit>();
+  /** 上叉那根 K 线的日期：优先用压缩后的日期尾巴，没有就回落到完整 bars。 */
+  const timeAt = (stock: ScreenSeries, closes: number[], index: number): string => {
+    if (stock.times?.length) {
+      const offset = closes.length - stock.times.length;
+      const at = index - offset;
+      if (at >= 0 && at < stock.times.length) return stock.times[at] ?? "";
+      return "";
+    }
+    return stock.bars?.[index]?.time ?? "";
+  };
+  for (const stock of stocks) {
+    const kind: MaCrossKind = stock.kind ?? "stock";
+    if (kind === "stock" && !isScreenerShare(stock.code, stock.name)) continue;
+    const closes = stock.closes?.length
+      ? stock.closes
+      : (stock.bars ?? []).map((bar) => bar.close);
+    if (!closes.length) continue;
+    const trend = ma10Trend(closes);
+    if (!trend) continue;
+    const crossDays = consecutiveMa5AboveMa10(closes);
+    if (crossDays < 1 || crossDays > maxCrossDays) continue;
+    if (!closeAboveMa5(closes, stock.price)) continue;
+    const ribbon = kind === "etf" ? [] : ribbonHitBoards(stock);
+    if (kind === "stock" && boardState) {
+      let passed = false;
+      let known = false;
+      for (const board of ribbon) {
+        if (!board.code) continue;
+        const verdict = boardState(board.code);
+        if (verdict === true) {
+          passed = true;
+          break;
+        }
+        if (verdict === false) known = true;
+      }
+      // 板块全都没取到时不冤枉标的，放行；有明确不过的板块但一个都没过，才剔除。
+      if (!passed && known) continue;
+    }
+    const boards: ScreenerBoardRef[] =
+      kind === "etf"
+        ? [{ code: "", name: "ETF" }]
+        : ribbon.map((board) =>
+            board.code && boardState?.(board.code) === true ? { ...board, ma5: true } : board,
+          );
+    const primary = boards.find((item) => isIndustryBoard(item.code)) ?? boards[0] ?? { code: "", name: "" };
+    const hit: Ma5CrossHit = {
+      code: stock.code,
+      name: stock.name,
+      kind,
+      price: stock.price ?? null,
+      pct: stock.pct ?? null,
+      turnover: stock.turnover ?? null,
+      trend,
+      crossDays,
+      crossAt: timeAt(stock, closes, closes.length - crossDays),
+      ma5: maAt(closes, 5, closes.length - 1),
+      sector: primary.name,
+      sectorCode: primary.code,
+      boards,
+    };
+    const prev = best.get(hit.code);
+    if (!prev) {
+      best.set(hit.code, hit);
+      continue;
+    }
+    const merged = sortScreenerBoards([...prev.boards, ...hit.boards]);
+    const home = merged.find((item) => isIndustryBoard(item.code)) ?? merged[0] ?? prev;
+    // 同一只标的多板块命中时，取上叉天数更短的那条；天数一样则多头优先。
+    const keep =
+      hit.crossDays < prev.crossDays ||
+      (hit.crossDays === prev.crossDays && hit.trend === "bull" && prev.trend === "bear")
+        ? hit
+        : prev;
+    best.set(hit.code, { ...keep, boards: merged, sector: home.name, sectorCode: home.code });
+  }
+  return [...best.values()].sort((a, b) => {
+    if (a.crossDays !== b.crossDays) return a.crossDays - b.crossDays;
+    if (a.trend !== b.trend) return a.trend === "bull" ? -1 : 1;
+    const pa = a.pct ?? Number.NEGATIVE_INFINITY;
+    const pb = b.pct ?? Number.NEGATIVE_INFINITY;
+    if (pa !== pb) return pb - pa;
     return a.name.localeCompare(b.name, "zh-CN");
   });
 }

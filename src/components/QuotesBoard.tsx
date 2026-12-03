@@ -54,7 +54,7 @@ function InstrumentCard({
         <div className="flex flex-wrap items-center gap-2">
           <h2 className={`text-sm ${stand ? "text-cyan" : "text-ink"}`}>{item.name}</h2>
           {stand ? (
-            <span className="rounded bg-bg px-1.5 py-0.5 text-[10px] text-cyan">周K MA4&gt;MA7&gt;MA10</span>
+            <span className="rounded bg-bg px-1.5 py-0.5 text-[10px] text-cyan">周K MA5&gt;MA10&gt;MA60</span>
           ) : null}
         </div>
         <div className="flex items-center gap-2">
@@ -155,7 +155,7 @@ export default function QuotesBoard() {
         <div>
           <div className="text-sm">行情：主要指数与商品的日 / 周 / 月 K 线</div>
           <div className="mt-1 text-xs text-mute">
-            金线为 MA4。周 K 呈 MA4&gt;MA7&gt;MA10 的用青色标出并排在前面
+            金线为 MA5。周 K 呈 MA5&gt;MA10&gt;MA60 的用青色标出并排在前面
             {standCount ? <span className="ml-1 text-cyan">· {standCount} 个</span> : null}。
           </div>
         </div>

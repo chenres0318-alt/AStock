@@ -28,35 +28,35 @@ export type SectorTrendSegment = {
 };
 
 export type MaStandFlags = {
-  dayOnMa4: boolean;
-  dayOnMa7: boolean;
+  dayOnMa5: boolean;
   dayOnMa10: boolean;
-  weekOnMa4: boolean;
-  weekOnMa7: boolean;
+  dayOnMa60: boolean;
+  weekOnMa5: boolean;
   weekOnMa10: boolean;
-  /** 周线 MA4 高于前一根。 */
-  weekMa4Up: boolean;
-  /** 周线已够算 MA4，才能谈跌破。 */
+  weekOnMa60: boolean;
+  /** 周线 MA5 高于前一根。 */
+  weekMa5Up: boolean;
+  /** 周线已够算 MA5，才能谈跌破。 */
   weekMaReady: boolean;
-  /** 周线 MA4>MA7>MA10。 */
+  /** 周线 MA5>MA10>MA60。 */
   weekStacked: boolean;
-  /** 日线 MA4>MA7>MA10。 */
+  /** 日线 MA5>MA10>MA60。 */
   dayStacked: boolean;
-  /** 日线 MA7>MA10。 */
-  dayMa7AboveMa10: boolean;
-  /** 日线 MA4>MA7。 */
-  dayMa4AboveMa7: boolean;
-  monthOnMa4: boolean;
-  /** 月线 MA4 高于前一根。 */
-  monthMa4Up: boolean;
-  /** 日收盘跌破日线 MA4。 */
-  dayBelowMa4: boolean;
-  /** 日收盘低于日线 MA7。 */
-  dayBelowMa7: boolean;
-  /** 周收盘跌破周线 MA4。 */
-  weekBelowMa4: boolean;
-  /** 周收盘低于周线 MA7。 */
-  weekBelowMa7: boolean;
+  /** 日线 MA10>MA60。 */
+  dayMa10AboveMa60: boolean;
+  /** 日线 MA5>MA10。 */
+  dayMa5AboveMa10: boolean;
+  monthOnMa5: boolean;
+  /** 月线 MA5 高于前一根。 */
+  monthMa5Up: boolean;
+  /** 日收盘跌破日线 MA5。 */
+  dayBelowMa5: boolean;
+  /** 日收盘低于日线 MA10。 */
+  dayBelowMa10: boolean;
+  /** 周收盘跌破周线 MA5。 */
+  weekBelowMa5: boolean;
+  /** 周收盘低于周线 MA10。 */
+  weekBelowMa10: boolean;
 };
 
 function closeOn(closes: Map<string, number>, times: string[], index: number): number | null {
@@ -108,42 +108,42 @@ export function memberGainsInWindow(
 export type MaCrossStock = {
   code: string;
   name: string;
-  /** 这一轮连续站上 MA4 的第一天。 */
+  /** 这一轮连续站上 MA5 的第一天。 */
   time: string;
-  /** 连续站上 MA4 的交易日数，越少越靠前。 */
+  /** 连续站上 MA5 的交易日数，越少越靠前。 */
   days: number;
 };
 
 function maStacked(closes: number[], index: number): boolean {
-  const ma4 = maAt(closes, 4, index);
-  const ma7 = maAt(closes, 7, index);
+  const ma5 = maAt(closes, 5, index);
   const ma10 = maAt(closes, 10, index);
-  return ma4 != null && ma7 != null && ma10 != null && ma4 > ma7 && ma7 > ma10;
+  const ma60 = maAt(closes, 60, index);
+  return ma5 != null && ma10 != null && ma60 != null && ma5 > ma10 && ma10 > ma60;
 }
 
-function ma7AboveMa10(closes: number[], index: number): boolean {
-  const ma7 = maAt(closes, 7, index);
+function ma10AboveMa60(closes: number[], index: number): boolean {
   const ma10 = maAt(closes, 10, index);
-  return ma7 != null && ma10 != null && ma7 > ma10;
+  const ma60 = maAt(closes, 60, index);
+  return ma10 != null && ma60 != null && ma10 > ma60;
 }
 
-function ma4AboveMa7(closes: number[], index: number): boolean {
-  const ma4 = maAt(closes, 4, index);
-  const ma7 = maAt(closes, 7, index);
-  return ma4 != null && ma7 != null && ma4 > ma7;
+function ma5AboveMa10(closes: number[], index: number): boolean {
+  const ma5 = maAt(closes, 5, index);
+  const ma10 = maAt(closes, 10, index);
+  return ma5 != null && ma10 != null && ma5 > ma10;
 }
 
-function closeOnMa4(closes: number[], index: number, spot = closes[index]): boolean {
-  return closeOnMa(closes, 4, index, spot);
+function closeOnMa5(closes: number[], index: number, spot = closes[index]): boolean {
+  return closeOnMa(closes, 5, index, spot);
 }
 
-/** 指数或个股最新价是否站上 4 日均线。 */
-export function standsOnMa4(bars: KBar[], price?: number | null): boolean {
-  if (bars.length < 4) return false;
+/** 指数或个股最新价是否站上 5 日均线。 */
+export function standsOnMa5(bars: KBar[], price?: number | null): boolean {
+  if (bars.length < 5) return false;
   const closes = bars.map((bar) => bar.close);
   const last = closes.length - 1;
   const spot = price != null && price > 0 ? price : closes[last];
-  return closeOnMa4(closes, last, spot);
+  return closeOnMa5(closes, last, spot);
 }
 
 function listStandStocks(
@@ -186,14 +186,14 @@ function listStandStocks(
 }
 
 /**
- * 这段趋势最新一根上：现价站上 MA4 即可，按连续站上天数从少到多。
+ * 这段趋势最新一根上：现价站上 MA5 即可，按连续站上天数从少到多。
  * 不含科创板、创业板。没有站上的不进名单。
  */
-export function listMa4CrossStocks(
+export function listMa5CrossStocks(
   segment: { start: string; end: string },
   stocks: Array<{ code: string; name: string; bars: KBar[]; price?: number | null }>,
 ): MaCrossStock[] {
-  return listStandStocks(segment, stocks, [4]);
+  return listStandStocks(segment, stocks, [5]);
 }
 
 /** 该交易日所属周的周一，用于把日线拼成周线。 */
@@ -232,34 +232,34 @@ export function maStandFlags(bars: KBar[]): MaStandFlags[] {
     const w = weekCloses.length - 1;
     const m = monthCloses.length - 1;
     return {
-      dayOnMa4: aboveMa(dayCloses, 4, index),
-      dayOnMa7: closeOnMa(dayCloses, 7, index),
+      dayOnMa5: aboveMa(dayCloses, 5, index),
       dayOnMa10: closeOnMa(dayCloses, 10, index),
-      weekOnMa4: closeOnMa(weekCloses, 4, w),
-      weekOnMa7: closeOnMa(weekCloses, 7, w),
+      dayOnMa60: closeOnMa(dayCloses, 60, index),
+      weekOnMa5: closeOnMa(weekCloses, 5, w),
       weekOnMa10: closeOnMa(weekCloses, 10, w),
-      weekMa4Up: maRising(weekCloses, 4, w),
-      weekMaReady: weekCloses.length >= 4,
+      weekOnMa60: closeOnMa(weekCloses, 60, w),
+      weekMa5Up: maRising(weekCloses, 5, w),
+      weekMaReady: weekCloses.length >= 5,
       weekStacked: maStacked(weekCloses, w),
       dayStacked: maStacked(dayCloses, index),
-      dayMa7AboveMa10: ma7AboveMa10(dayCloses, index),
-      dayMa4AboveMa7: ma4AboveMa7(dayCloses, index),
-      monthOnMa4: aboveMa(monthCloses, 4, m),
-      monthMa4Up: maRising(monthCloses, 4, m),
-      dayBelowMa4: belowMa(dayCloses, 4, index),
-      dayBelowMa7: belowMa(dayCloses, 7, index),
-      weekBelowMa4: belowMa(weekCloses, 4, w),
-      weekBelowMa7: belowMa(weekCloses, 7, w),
+      dayMa10AboveMa60: ma10AboveMa60(dayCloses, index),
+      dayMa5AboveMa10: ma5AboveMa10(dayCloses, index),
+      monthOnMa5: aboveMa(monthCloses, 5, m),
+      monthMa5Up: maRising(monthCloses, 5, m),
+      dayBelowMa5: belowMa(dayCloses, 5, index),
+      dayBelowMa10: belowMa(dayCloses, 10, index),
+      weekBelowMa5: belowMa(weekCloses, 5, w),
+      weekBelowMa10: belowMa(weekCloses, 10, w),
     };
   });
 }
 
 function canStart(flags: MaStandFlags): boolean {
-  return flags.dayMa4AboveMa7 && !flags.dayBelowMa7;
+  return flags.dayMa5AboveMa10 && !flags.dayBelowMa10;
 }
 
 function shouldEnd(flags: MaStandFlags): boolean {
-  return flags.dayBelowMa7;
+  return flags.dayBelowMa10;
 }
 
 /** 最后一根是否还落在某段趋势区间里。收口的灰框不含跌破当天。 */
@@ -269,11 +269,11 @@ export function trendCoversLastBar(segments: SectorTrendSegment[], lastTime: str
 }
 
 /**
- * 日线 MA4>MA7，趋势开始。
- * 指数日收盘低于日线 MA7，红色趋势结束，改成灰框，停在跌破前最后一根。
+ * 日线 MA5>MA10，趋势开始。
+ * 指数日收盘低于日线 MA10，红色趋势结束，改成灰框，停在跌破前最后一根。
  */
 export function captureSectorTrends(bars: KBar[], members: SectorMemberPath[] = []): SectorTrendSegment[] {
-  if (bars.length < 4) return [];
+  if (bars.length < 10) return [];
   const flags = maStandFlags(bars);
   const segments: SectorTrendSegment[] = [];
   let start = -1;
@@ -309,7 +309,7 @@ export function captureSectorTrends(bars: KBar[], members: SectorMemberPath[] = 
 }
 
 /**
- * 指数自己能不能把红框留到最后一根。开始看日线 MA4>MA7；结束看日收盘低于 MA7。不扫成分股。
+ * 指数自己能不能把红框留到最后一根。开始看日线 MA5>MA10；结束看日收盘低于 MA10。不扫成分股。
  */
 export function indexCouldBeOpen(bars: KBar[]): boolean {
   const last = bars.at(-1)?.time;

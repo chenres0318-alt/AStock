@@ -16,6 +16,7 @@ type StockResponse = {
   scanned: number;
   universe?: number;
   liveBoards?: number;
+  total?: number;
   items: ScreenerHit[];
   elapsedMs?: number;
   source?: string;
@@ -25,6 +26,12 @@ type StockResponse = {
   discovering?: boolean;
   industryLive?: number;
   conceptLive?: number;
+  etfCount?: number;
+  etfScanned?: number;
+  etfFallback?: boolean;
+  boardChecked?: number;
+  boardTotal?: number;
+  boardsReady?: boolean;
 };
 
 function scanErrorMessage(error: unknown): string {
@@ -99,6 +106,7 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 
 function HitTable({
   items,
+  total,
   scanning,
   discovering,
   onOpen,
@@ -106,6 +114,7 @@ function HitTable({
   onToggleHold,
 }: {
   items: ScreenerHit[];
+  total: number;
   scanning: boolean;
   discovering?: boolean;
   onOpen: (item: ScreenerHit) => void;
@@ -114,119 +123,141 @@ function HitTable({
 }) {
   if (!items.length) {
     const scanningText = discovering
-      ? "正在拉取行业成分股，扫到符合均线的股票会马上出现"
-      : "正在扫描，先按周K排列周数、再按日K排列天数从短到长排";
-    const idleText = "没有符合条件的结果";
+      ? "正在拉取行业成分股和活跃 ETF，扫到刚上叉 MA10 的会马上出现"
+      : "正在扫描，上叉第 1 天的排在前面";
+    const idleText = "没有刚上叉 MA10 且收盘站上 MA5 的标的";
     return <EmptyHint text={scanning ? scanningText : idleText} />;
   }
   return (
-    <div className="overflow-auto scroll-thin">
-      <table className="w-full min-w-[880px] text-left text-sm">
-        <thead className="text-[11px] text-mute">
-          <tr className="border-b border-line">
-            <th className="px-3 py-2 font-normal">股票</th>
-            <th className="px-3 py-2 font-normal">所属板块</th>
-            <th className="px-3 py-2 font-normal text-right">现价</th>
-            <th className="px-3 py-2 font-normal text-right">涨跌幅</th>
-            <th className="px-3 py-2 font-normal text-right">持续</th>
-            <th className="px-3 py-2 font-normal">条件</th>
-            <th className="px-3 py-2 font-normal"></th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((item) => (
-            <tr key={item.code} className="border-b border-line/70 hover:bg-panel-2/80">
-              <td className="px-3 py-2">
-                <button type="button" className="text-left" onClick={() => onOpen(item)}>
-                  <div>{item.name}</div>
-                  <div className="text-[11px] text-mute">{item.code}</div>
-                </button>
-              </td>
-              <td className="px-3 py-2">
-                {(() => {
-                  const boards =
-                    item.boards?.length
-                      ? item.boards
-                      : item.sector
-                        ? [{ code: item.sectorCode ?? "", name: item.sector }]
-                        : [];
-                  if (!boards.length) return <span className="text-mute">--</span>;
-                  return (
-                    <div className="flex max-w-[320px] flex-wrap gap-x-2 gap-y-0.5">
-                      {boards.map((board) =>
-                        board.code ? (
-                          <Link
-                            key={board.code}
-                            href={`/sector?code=${board.code}`}
-                            className="text-gold hover:underline"
-                            onClick={(event) => event.stopPropagation()}
-                          >
-                            {board.name}
-                          </Link>
-                        ) : (
-                          <span key={board.name} className="text-mute">
-                            {board.name}
-                          </span>
-                        ),
-                      )}
-                    </div>
-                  );
-                })()}
-              </td>
-              <td className={`num px-3 py-2 text-right ${toneClass(item.pct)}`}>
-                {formatPrice(item.price, priceDigits(item.code, item.name))}
-              </td>
-              <td className={`num px-3 py-2 text-right ${toneClass(item.pct)}`}>{formatPct(item.pct)}</td>
-              <td className="px-3 py-2 text-right text-[11px] leading-4 text-mute">
-                <div>持续周数:{item.weekDays}周</div>
-                <div>持续日K数:{item.dayDays}天</div>
-              </td>
-              <td className="px-3 py-2">
-                <div className="flex flex-wrap gap-1">
-                  {item.reasons.map((reason) => (
-                    <span key={reason} className="rounded bg-bg px-1.5 py-0.5 text-[10px] text-gold">
-                      {reason}
-                    </span>
-                  ))}
-                </div>
-              </td>
-              <td className="px-3 py-2">
-                <div className="flex items-center justify-end gap-1.5">
-                  <button
-                    type="button"
-                    className="rounded-full bg-gold px-2 py-1 text-[11px] text-bg"
-                    onClick={() => onOpen(item)}
-                  >
-                    看盘
-                  </button>
-                  {holdingCodes.has(item.code) ? (
-                    <button
-                      type="button"
-                      aria-label={`移出持仓 ${item.name}`}
-                      title="移出持仓"
-                      className="flex h-7 w-7 items-center justify-center rounded-full bg-panel text-base leading-none text-mute ring-1 ring-line hover:text-up"
-                      onClick={() => onToggleHold(item)}
-                    >
-                      −
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      aria-label={`加入持仓 ${item.name}`}
-                      title="加入持仓"
-                      className="flex h-7 w-7 items-center justify-center rounded-full bg-gold text-base leading-none text-bg"
-                      onClick={() => onToggleHold(item)}
-                    >
-                      +
-                    </button>
-                  )}
-                </div>
-              </td>
+    <>
+      {total > items.length ? (
+        <div className="border-b border-line px-4 py-2 text-[11px] text-mute">
+          命中 {total} 只，按上叉天数、形态、涨跌幅排序，这里只列前 {items.length} 只
+        </div>
+      ) : null}
+      <div className="overflow-auto scroll-thin">
+        <table className="w-full min-w-[1040px] text-left text-sm">
+          <thead className="sticky top-0 z-10 bg-panel text-[11px] text-mute">
+            <tr className="border-b border-line">
+              <th className="px-3 py-2 font-normal">标的</th>
+              <th className="px-3 py-2 font-normal">所属板块</th>
+              <th className="px-3 py-2 font-normal text-right">现价</th>
+              <th className="px-3 py-2 font-normal text-right">涨跌幅</th>
+              <th className="px-3 py-2 font-normal">形态</th>
+              <th className="px-3 py-2 font-normal text-right">MA5上叉MA10</th>
+              <th className="px-3 py-2 font-normal text-right">MA5</th>
+              <th className="px-3 py-2 font-normal">条件</th>
+              <th className="px-3 py-2 font-normal"></th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {items.map((item) => (
+              <tr key={item.code} className="border-b border-line/70 hover:bg-panel-2/80">
+                <td className="px-3 py-2">
+                  <button type="button" className="text-left" onClick={() => onOpen(item)}>
+                    <div className="flex items-center gap-1.5">
+                      <span>{item.name}</span>
+                      {item.kind === "etf" ? (
+                        <span className="rounded bg-panel px-1 py-0.5 text-[10px] leading-none text-mute">ETF</span>
+                      ) : null}
+                    </div>
+                    <div className="text-[11px] text-mute">{item.code}</div>
+                  </button>
+                </td>
+                <td className="px-3 py-2">
+                  {(() => {
+                    const boards =
+                      item.boards?.length
+                        ? item.boards
+                        : item.sector
+                          ? [{ code: item.sectorCode ?? "", name: item.sector }]
+                          : [];
+                    if (!boards.length) return <span className="text-mute">--</span>;
+                    return (
+                      <div className="flex max-w-[320px] flex-wrap gap-x-2 gap-y-0.5">
+                        {boards.map((board) =>
+                          board.code ? (
+                            <Link
+                              key={board.code}
+                              href={`/sector?code=${board.code}`}
+                              className="text-gold hover:underline"
+                              onClick={(event) => event.stopPropagation()}
+                            >
+                              {board.name}
+                            </Link>
+                          ) : (
+                            <span key={board.name} className="text-mute">
+                              {board.name}
+                            </span>
+                          ),
+                        )}
+                      </div>
+                    );
+                  })()}
+                </td>
+                <td className={`num px-3 py-2 text-right ${toneClass(item.pct)}`}>
+                  {formatPrice(item.price, priceDigits(item.code, item.name))}
+                </td>
+                <td className={`num px-3 py-2 text-right ${toneClass(item.pct)}`}>{formatPct(item.pct)}</td>
+                <td className="px-3 py-2">
+                  <span className={item.trend === "bull" ? "text-gold" : "text-mute"}>
+                    {item.trend === "bull" ? "多头回踩" : "空头反抽"}
+                  </span>
+                </td>
+                <td className="px-3 py-2 text-right text-[11px] leading-4 text-mute">
+                  <div>第 {item.crossDays} 天</div>
+                  <div>{item.crossAt}</div>
+                </td>
+                <td className="num px-3 py-2 text-right text-mute">
+                  {formatPrice(item.ma5, priceDigits(item.code, item.name))}
+                </td>
+                <td className="px-3 py-2">
+                  <div className="flex flex-wrap gap-1">
+                    {item.reasons.map((reason) => (
+                      <span key={reason} className="rounded bg-bg px-1.5 py-0.5 text-[10px] text-gold">
+                        {reason}
+                      </span>
+                    ))}
+                  </div>
+                </td>
+                <td className="px-3 py-2">
+                  <div className="flex items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      className="rounded-full bg-gold px-2 py-1 text-[11px] text-bg"
+                      onClick={() => onOpen(item)}
+                    >
+                      看盘
+                    </button>
+                    {holdingCodes.has(item.code) ? (
+                      <button
+                        type="button"
+                        aria-label={`移出持仓 ${item.name}`}
+                        title="移出持仓"
+                        className="flex h-7 w-7 items-center justify-center rounded-full bg-panel text-base leading-none text-mute ring-1 ring-line hover:text-up"
+                        onClick={() => onToggleHold(item)}
+                      >
+                        −
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-label={`加入持仓 ${item.name}`}
+                        title="加入持仓"
+                        className="flex h-7 w-7 items-center justify-center rounded-full bg-gold text-base leading-none text-bg"
+                        onClick={() => onToggleHold(item)}
+                      >
+                        +
+                      </button>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 
@@ -239,11 +270,18 @@ export default function Screener() {
     scanned: number;
     universe?: number;
     liveBoards?: number;
+    total: number;
     elapsedMs?: number;
     source?: string;
     discovering?: boolean;
     industryLive?: number;
     conceptLive?: number;
+    etfCount?: number;
+    etfScanned?: number;
+    etfFallback?: boolean;
+    boardChecked?: number;
+    boardTotal?: number;
+    boardsReady?: boolean;
   } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -270,11 +308,18 @@ export default function Screener() {
             scanned: data.scanned,
             universe: data.universe,
             liveBoards: data.liveBoards,
+            total: data.total ?? data.items.length,
             elapsedMs: Date.now() - startedAt,
             source: data.source,
             discovering: data.discovering,
             industryLive: data.industryLive,
             conceptLive: data.conceptLive,
+            etfCount: data.etfCount,
+            etfScanned: data.etfScanned,
+            etfFallback: data.etfFallback,
+            boardChecked: data.boardChecked,
+            boardTotal: data.boardTotal,
+            boardsReady: data.boardsReady,
           });
           if (data.error) {
             setError(data.error);
@@ -294,7 +339,7 @@ export default function Screener() {
             break;
           }
         }
-        await sleep(800, ac.signal);
+        await sleep(1_200, ac.signal);
       }
     } catch (err) {
       if (ac.signal.aborted) return;
@@ -320,10 +365,14 @@ export default function Screener() {
 
       <section className="panel px-4 py-3">
         <div className="text-sm">
-          选股：不看板块概念是否红框，只筛选股价站上MA4，并且日K线MA4&gt;MA7&gt;MA10，并且MA4、MA7、MA10大于上一日。并且周K线呈MA4&gt;MA7&gt;MA10排列。
+          选股：筛选 MA5 刚上叉 MA10（不超过 2 个交易日）、当天收盘站上 MA5，并且所属板块或概念里至少有一个
+          站上 MA5（或 MA5 在 MA10 上方）的股票和 ETF，再按 MA10 与 MA60 的位置分两种形态。
         </div>
         <div className="mt-2 max-w-4xl text-xs leading-5 text-mute">
-          先按周 K 呈 MA4&gt;MA7&gt;MA10 的连续周数从短到长排，同周数再按日 K 呈 MA4&gt;MA7&gt;MA10（且站上MA4、三线向上）的连续天数从短到长排。扫行业和概念里的主板成分股。所属板块同时列出行业和概念，可点进板块页。不含科创板、创业板、北交所、ST。同一只股票只出现一次。
+          MA10 在 MA60 上方是多头回踩：趋势向上，价格回踩后重新站上；MA10 在 MA60 下方是空头反抽：趋势还没走好，
+          只是下跌过程中的反弹，风险更大。先按上叉第几天从短到长，同一天多头在前，再按涨跌幅从高到低。股票扫同花顺行业和概念里的沪深主板成分股，不含科创板、创业板、北交所、ST；ETF
+          扫成交额前 200 只活跃品种，货币和债券 ETF 不进池。板块这条只看个股：所属板块里任意一个站上 MA5 或
+          MA5 大于 MA10 就放行，板块名标金色的是过关的那几个；ETF 不套这条。同一只标的只出现一次。
         </div>
       </section>
 
@@ -338,7 +387,11 @@ export default function Screener() {
             <div className="flex flex-wrap items-center justify-end gap-2">
               {meta ? (
                 <span className="text-[10px] text-mute">
-                  扫描 {meta.scanned}{meta?.universe ? `/${meta.universe}` : ""} · 命中 {hits.length}
+                  扫描 {meta.scanned}
+                  {meta?.universe ? `/${meta.universe}` : ""} · 命中 {meta?.total ?? hits.length}
+                  {meta.etfCount
+                    ? ` · ETF ${meta.etfScanned ?? 0}/${meta.etfCount} 只${meta.etfFallback ? "（备用清单）" : ""}`
+                    : ""}
                   {meta.source === "ths-board" || meta.source === "ths-industry" ? " · 同花顺行业+概念" : ""}
                   {meta.elapsedMs ? ` · ${Math.round(meta.elapsedMs / 1000)}s` : ""}
                 </span>
@@ -357,14 +410,18 @@ export default function Screener() {
         {loading ? (
           <div className="border-b border-line px-4 py-2 text-xs text-mute">
             {meta?.discovering
-              ? "正在拉取行业成分股，边扫边显示。"
-              : "边扫边显示，先按周K排列周数、再按日K排列天数从短到长排。"}{" "}
+              ? "正在拉取行业成分股和活跃 ETF，边扫边显示。"
+              : "边扫边显示，上叉第 1 天的排在前面。"}{" "}
+            {meta && !meta.boardsReady && (meta.boardTotal ?? 0) > 0
+              ? `正在核对板块 MA5 ${meta.boardChecked ?? 0}/${meta.boardTotal}，核对完再按板块过一遍。`
+              : null}{" "}
             已扫 {meta?.scanned ?? 0}
-            {meta?.universe ? `/${meta.universe}` : ""} · 命中 {hits.length}
+            {meta?.universe ? `/${meta.universe}` : ""} · 命中 {meta?.total ?? hits.length}
           </div>
         ) : null}
         <HitTable
           items={hits}
+          total={meta?.total ?? hits.length}
           scanning={loading}
           discovering={meta?.discovering}
           onOpen={openStock}

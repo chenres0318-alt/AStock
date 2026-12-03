@@ -48,11 +48,11 @@ assert(
 );
 
 const merged = mergeTrendScan(
-  { codes: ["881121"], offMa4: ["881121"] },
-  { codes: ["885799"], offMa4: [] },
+  { codes: ["881121"], offMa5: ["881121"] },
+  { codes: ["885799"], offMa5: [] },
 );
 assert(merged.codes.sort().join(",") === "881121,885799", "industry and concept live lists combine");
-assert(merged.offMa4.join(",") === "881121", "concept off-MA4 stays independent");
+assert(merged.offMa5.join(",") === "881121", "concept off-MA5 stays independent");
 assert(parseActiveListScope(null) === "industry", "the default live list stays industries for screener");
 assert(parseActiveListScope("concept") === "concept", "the sector page can ask for concepts");
 assert(parseActiveListScope("all") === "all", "all combines industry and concept scans");
